@@ -67,7 +67,7 @@ const SOCIAL_ANSWERS: Record<string, number> = (() => {
 })();
 
 const ALL_OPTION_ZERO: Record<string, number> = Object.fromEntries(
-  Array.from({ length: 22 }, (_, i) => [`Q${i + 1}`, 0])
+  QUESTION_BANK.map(({ id }) => [id, 0])
 );
 
 // ═══════════════════════════════════════════════════════════
@@ -193,11 +193,6 @@ describe("runScoringPipeline — engineer profile", () => {
     expect(top1.fitBreakdown.lifestyle).toBeGreaterThan(0);
   });
 
-  it("keeps the legacy modality field compatible with the three-layer result", () => {
-    const result = runScoringPipeline(ENGINEER_ANSWERS);
-    expect(["presencial", "virtual"]).toContain(result.modalityResult.recommendation);
-    expect(["high", "medium", "low"]).toContain(result.modalityResult.confidence);
-  });
 });
 
 // ═══════════════════════════════════════════════════════════
@@ -226,10 +221,6 @@ describe("runScoringPipeline — social profile", () => {
     expect(result.rankedResults[0].programId).not.toBe("ing-software");
   });
 
-  it("keeps the derived recommendation compatible with the three-layer result", () => {
-    const result = runScoringPipeline(SOCIAL_ANSWERS);
-    expect(result.modalityResult.recommendation).toBe("presencial");
-  });
 });
 
 // ═══════════════════════════════════════════════════════════
@@ -333,5 +324,19 @@ describe("runScoringPipeline — differentiation", () => {
     const virtual = result.rankedResults[virtualIdx];
     // Their overall scores should differ (the values vector differentiates them)
     expect(presencial.overallScore).not.toBe(virtual.overallScore);
+  });
+});
+
+describe("runScoringPipeline — program modality", () => {
+  it.each([
+    [{ Q18: 1 }, "ing-industrial", "presencial"],
+    [{ Q21: 1 }, "admin-empresas-virtual", "virtual"],
+  ] as const)("reports the modality of the first program for %o", (answers, programId, modality) => {
+    const result = runScoringPipeline({ ...ALL_OPTION_ZERO, ...answers });
+    expect(result.rankedResults[0].programId).toBe(programId);
+    expect(result.modalityResult).toMatchObject({
+      recommendation: modality,
+      confidence: "medium",
+    });
   });
 });

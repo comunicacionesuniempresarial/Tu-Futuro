@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { DM_Sans, Fraunces } from "next/font/google";
 import "./globals.css";
 import { siteUrl } from "@/lib/site-url";
+import { JourneyMetrics } from "@/components/shared/JourneyMetrics";
 
 const display = Fraunces({
   variable: "--font-display",
@@ -60,6 +61,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen bg-[var(--color-bg)] text-[var(--color-text-primary)] antialiased">
         {children}
+        <JourneyMetrics />
       </body>
     </html>
   );

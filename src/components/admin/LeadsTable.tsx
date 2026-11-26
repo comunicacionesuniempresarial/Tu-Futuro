@@ -1,6 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+
+const leadDateFormat = new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota" });
 
 /**
  * Human-readable label for a lead status, falling back to the raw value
@@ -76,6 +79,7 @@ export interface Lead {
 }
 
 interface LeadsTableProps {
+  revision: number;
   onSelectLead: (lead: Lead) => void;
   search: string;
   onSearchChange: (value: string) => void;
@@ -92,6 +96,7 @@ interface LeadsTableProps {
 }
 
 export default function LeadsTable({
+  revision,
   onSelectLead,
   search,
   onSearchChange,
@@ -106,14 +111,26 @@ export default function LeadsTable({
   includePruebas,
   onIncludePruebasChange,
 }: LeadsTableProps) {
+  const router = useRouter();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [searchFilter, setSearchFilter] = useState(search);
+  const [archetypeFilter, setArchetypeFilter] = useState(archetype);
 
   useEffect(() => {
-    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setSearchFilter(search);
+      setArchetypeFilter(archetype);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search, archetype]);
+
+  useEffect(() => {
+    if (search !== searchFilter || archetype !== archetypeFilter) return;
+    const controller = new AbortController();
     async function fetchLeads() {
       setLoading(true);
       setError(null);
@@ -130,32 +147,39 @@ export default function LeadsTable({
       if (!includePruebas) params.set("esPrueba", "false");
 
       try {
-        const res = await fetch(`/api/admin/leads?${params}`);
+        const res = await fetch(`/api/admin/leads?${params}`, { signal: controller.signal });
         if (res.status === 401 || res.status === 403) {
-          window.location.assign("/admin/login");
+          router.replace("/admin/login?callbackUrl=%2Fadmin%2Fleads");
           return;
         }
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        if (!cancelled) {
+        if (res.status === 416 && page > 1) {
+          setPage(1);
+          return;
+        }
+        if (!res.ok) throw new Error(data.error ?? "Error al cargar los leads.");
+        if (!controller.signal.aborted) {
+          const lastPage = Math.max(1, Math.ceil((data.total ?? 0) / 20));
+          if (page > lastPage) {
+            setPage(lastPage);
+            return;
+          }
           setLeads(data.leads || []);
           setTotal(data.total || 0);
         }
-      } catch {
-        if (!cancelled) {
+      } catch (err) {
+        if (!controller.signal.aborted) {
           setLeads([]);
           setTotal(0);
-          setError("Error al cargar los leads. Intenta de nuevo.");
+          setError(err instanceof Error ? err.message : "Error al cargar los leads. Intenta de nuevo.");
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
     fetchLeads();
-    return () => {
-      cancelled = true;
-    };
-  }, [page, search, archetype, dateFrom, dateTo, estado, includePruebas]);
+    return () => controller.abort();
+  }, [page, search, searchFilter, archetype, archetypeFilter, dateFrom, dateTo, estado, includePruebas, revision, router]);
 
   const totalPages = Math.max(1, Math.ceil(total / 20));
 
@@ -290,7 +314,7 @@ export default function LeadsTable({
                   <span>{modalityLabel(lead.modality)}</span>
                   <span className={"inline-flex rounded-full px-2.5 py-1 font-medium " + statusBadgeClasses(lead.estado)}>{statusLabel(lead.estado)}</span>
                 </div>
-                <p className="mt-2 text-xs text-slate-400">{new Date(lead.timestamp).toLocaleDateString("es-CO")}</p>
+                <p className="mt-2 text-xs text-slate-400">{leadDateFormat.format(new Date(lead.timestamp))}</p>
               </button>
             ))}
           </div>
@@ -358,7 +382,7 @@ export default function LeadsTable({
                       {lead.compatibilidad_1}%
                     </td>
                     <td className="p-4 text-slate-400">
-                      {new Date(lead.timestamp).toLocaleDateString("es-CO")}
+                      {leadDateFormat.format(new Date(lead.timestamp))}
                     </td>
                   </tr>
                 ))}

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useTestStore } from "@/stores/test-store";
-import { getProgramById } from "@/lib/programs";
+import { bestProgramVariants, getProgramById } from "@/lib/programs";
 import { cosineSimilarity } from "@/lib/scoring/riasec";
 import { ARCHETYPES } from "@/lib/scoring/archetypes";
 import { getProgramProfile } from "@/lib/scoring/programs-matrix";
@@ -14,6 +14,7 @@ import {
 } from "@/lib/share-card/radar-svg";
 import type {
   Archetype,
+  ModalityResult,
   RIASECProfile,
   ScoringResult,
 } from "@/lib/scoring/types";
@@ -23,12 +24,14 @@ import { ConfettiTrigger } from "./ConfettiTrigger";
 import { ArchetypeCard } from "./ArchetypeCard";
 import { RadarChart } from "./RadarChart";
 import { ProgramCard } from "./ProgramCard";
+import { ModalityCard } from "./ModalityCard";
 import { ShareCard } from "./ShareCard";
 import type { ShareCardData } from "@/lib/share-card/generate";
 
 export interface ResultsData {
   riasecProfile: RIASECProfile;
   archetype: Archetype;
+  modalityResult?: ModalityResult;
   aptitudeVec: number[];
   valuesVec: number[];
   rankedResults: ScoringResult[];
@@ -90,18 +93,10 @@ export function ResultsPage({ data }: { data: ResultsData }) {
   );
   const [focusedProgramIndex, setFocusedProgramIndex] = useState(0);
 
-  // Show all programs deduped (no modality filter)
-  const filteredResults = useMemo(() => {
-    const byBase = new Map<string, ScoringResult>();
-    for (const result of data.rankedResults) {
-      const baseId = result.programId.replace(/-virtual$/, "");
-      const existing = byBase.get(baseId);
-      if (!existing || result.overallScore > existing.overallScore) {
-        byBase.set(baseId, result);
-      }
-    }
-    return [...byBase.values()];
-  }, [data]);
+  const filteredResults = useMemo(
+    () => bestProgramVariants(data.rankedResults),
+    [data.rankedResults]
+  );
 
   const top3 = filteredResults.slice(0, 3);
   const top3Programs = top3
@@ -184,7 +179,7 @@ export function ResultsPage({ data }: { data: ResultsData }) {
       <div className="victory-sparkles" aria-hidden="true"><span /><span /><span /><span /><span /></div>
       <BrandHeader />
 
-      <main className="relative z-10 mx-auto max-w-5xl px-4 pt-24 pb-16 space-y-10">
+      <main className="relative z-10 mx-auto max-w-5xl px-4 pt-24 pb-12 space-y-7 sm:pb-16 sm:space-y-10">
 
         {/* ── HERO: full-width title ── */}
         <div
@@ -195,7 +190,7 @@ export function ResultsPage({ data }: { data: ResultsData }) {
           <span className="inline-flex items-center gap-2 rounded-full border border-[var(--color-neon-primary)]/40 bg-[var(--color-surface)]/60 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-neon-primary)]">
             ✦ El códice ha hablado
           </span>
-          <h1 className="font-display text-4xl font-bold tracking-tight lg:text-6xl">
+          <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl lg:text-6xl">
             <span className="text-[var(--color-neon-primary)] drop-shadow-[0_0_24px_color-mix(in_srgb,var(--color-neon-primary)_40%,transparent)]">
               Tu Destino Revelado
             </span>
@@ -218,9 +213,63 @@ export function ResultsPage({ data }: { data: ResultsData }) {
           />
         </div>
 
-        {/* ── RADAR: Tu Sello de Poder — below the archetype ── */}
+        {/* ── TU MANO INICIAL: top 3 programs ── */}
         <div
-          className={`results-lazy-section glass-panel mx-auto max-w-3xl rounded-3xl border border-[var(--color-border)] p-4 md:p-6 ${
+          className={`results-lazy-section space-y-6 ${prefersReduced ? "" : "animate-slide-up"}`}
+        >
+          <div className="text-center">
+            <h2 className="font-display text-3xl font-black text-[var(--color-neon-primary)]">
+              Tus carreras recomendadas
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--color-text-secondary)] max-w-xl mx-auto">
+              Ordenamos los programas por afinidad con tu personalidad, tus
+              aptitudes y tu estilo de vida. La primera carta es tu mejor
+              coincidencia. Toca una carrera para explorar qué tan bien encaja contigo.
+            </p>
+          </div>
+          <div
+            className="program-carousel relative mx-auto max-w-[960px]"
+          >
+            {top3Programs.map((result, index) => {
+              const slot = (index - focusedProgramIndex + 3) % 3;
+              return (
+                <div
+                  key={result.programId}
+                  className={`program-carousel-card ${slot === 0 ? "program-carousel-center" : slot === 1 ? "program-carousel-right" : "program-carousel-left"}`}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === "mouse") setFocusedProgramIndex(index);
+                  }}
+                  onFocus={() => setFocusedProgramIndex(index)}
+                >
+                  <ProgramCard
+                    program={result.program}
+                    result={result}
+                    rank={index + 1}
+                    isExpanded={slot === 0}
+                    isSelected={selectedProgramId === result.programId}
+                    onClick={(program) => {
+                      setFocusedProgramIndex(index);
+                      const nextProgramId = selectedProgramId === program.id ? null : program.id;
+                      setSelectedProgramId(nextProgramId);
+                      if (nextProgramId) {
+                        const radar = document.getElementById("radar-de-afinidad");
+                        radar?.focus({ preventScroll: true });
+                        radar?.scrollIntoView?.({ behavior: prefersReduced ? "instant" : "smooth", block: "start" });
+                      }
+                    }}
+                    matchReason={buildMatchReason(data.riasecProfile, result, result.program.id)}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ── RADAR: Tu Sello de Poder  ── */}
+        <div
+          id="radar-de-afinidad"
+          tabIndex={-1}
+          className={`results-lazy-section scroll-mt-24 glass-panel mx-auto max-w-3xl rounded-3xl border border-[var(--color-border)] p-4 md:p-6 ${
             prefersReduced ? "" : "animate-slide-up"
           }`}
         >
@@ -229,7 +278,9 @@ export function ResultsPage({ data }: { data: ResultsData }) {
               Tu Sello de Poder
             </h2>
             <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-              Descubre qué dimensión domina tu pensamiento
+              {selectedProgramId
+                ? `Compara tu perfil con ${getProgramById(selectedProgramId)?.name ?? "el programa seleccionado"}.`
+                : "Descubre qué dimensión domina tu pensamiento."}
             </p>
           </div>
           <RadarChart
@@ -239,62 +290,7 @@ export function ResultsPage({ data }: { data: ResultsData }) {
           />
         </div>
 
-        {/* ── TU MANO INICIAL: top 3 programs ── */}
-        <div
-          className={`results-lazy-section space-y-6 ${prefersReduced ? "" : "animate-slide-up"}`}
-        >
-          <div className="text-center">
-            <h2 className="font-display text-3xl font-black text-[var(--color-neon-primary)]">
-              Tu Mano Inicial
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--color-text-secondary)] max-w-xl mx-auto">
-              Ordenamos los programas por afinidad con tu personalidad, tus
-              aptitudes y tu estilo de vida. La primera carta es tu mejor
-              coincidencia. Toca una carrera para explorar qué tan bien encaja contigo.
-            </p>
-          </div>
-          <div
-            className="program-carousel relative mx-auto h-auto min-h-[680px] max-w-[960px] md:min-h-[650px]"
-          >
-            {top3Programs.map((result, index) => {
-              const slot = (index - focusedProgramIndex + 3) % 3;
-              const carouselStyle = prefersReduced
-                ? undefined
-                : {
-                    zIndex: slot === 0 ? 30 : 10,
-                    opacity: slot === 0 ? 1 : 0.72,
-                    transform:
-                      slot === 0
-                        ? "translateX(-50%) translateY(0) scale(1.04)"
-                        : slot === 1
-                          ? "translateX(calc(-50% + 180px)) translateY(30px) rotate(3deg) scale(.94)"
-                          : "translateX(calc(-50% - 180px)) translateY(30px) rotate(-3deg) scale(.94)",
-                  };
-              return (
-                <div
-                  key={result.programId}
-                  className={`program-carousel-card ${slot === 0 ? "program-carousel-center" : slot === 1 ? "program-carousel-right" : "program-carousel-left"}`}
-                  style={carouselStyle}
-                  onMouseEnter={() => setFocusedProgramIndex(index)}
-                  onFocus={() => setFocusedProgramIndex(index)}
-                >
-                  <ProgramCard
-                    program={result.program}
-                    result={result}
-                    rank={index + 1}
-                    isExpanded={slot === 0}
-                    modalityRecommendation={undefined}
-                    onClick={(program) => {
-                      setFocusedProgramIndex(index);
-                      setSelectedProgramId((current) => current === program.id ? null : program.id);
-                    }}
-                    matchReason={buildMatchReason(data.riasecProfile, result, result.program.id)}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        {data.modalityResult && <ModalityCard modality={data.modalityResult} />}
 
         {/* ── SHARE CARD ── */}
         <div
@@ -306,29 +302,6 @@ export function ResultsPage({ data }: { data: ResultsData }) {
             </h2>
           </div>
           <ShareCard data={shareData} layout="feed" />
-        </div>
-
-        {/* ── COMPACT STATS ── */}
-        <div
-          className={`results-lazy-section ${prefersReduced ? "" : "animate-slide-up"}`}
-        >
-          <div className="glass-panel rounded-3xl border border-[var(--color-border)] p-6">
-            <h2 className="font-display text-2xl font-bold text-[var(--color-neon-primary)]">Tus estadísticas</h2>
-            <div className="mt-4 divide-y divide-white/10">
-              {top3Programs.map((result, index) => (
-                <div key={result.programId} className="py-2.5 text-sm">
-                  <div className="flex items-center gap-3">
-                    <span className="w-5 shrink-0 text-xs font-bold text-[var(--color-text-secondary)]">{index + 1}</span>
-                    <span className="min-w-0 flex-1 truncate text-[var(--color-text-primary)]">{result.program.name}</span>
-                    <strong className="shrink-0 text-[var(--color-neon-primary)]">{Math.round(result.overallScore)}%</strong>
-                  </div>
-                  <div className="ml-8 mt-1.5 h-1 overflow-hidden rounded-full bg-white/10">
-                    <div className="h-full rounded-full bg-[linear-gradient(90deg,var(--color-neon-secondary),var(--color-neon-primary))]" style={{ width: `${Math.max(0, Math.min(100, result.overallScore))}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
 
         {/* ── ACTIONS ── */}

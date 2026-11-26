@@ -17,12 +17,12 @@ export function ConfettiTrigger() {
 
     firedRef.current = true;
     void confetti({
-      particleCount: 220,
-      spread: 110,
-      startVelocity: 48,
+      particleCount: 70,
+      spread: 90,
+      startVelocity: 34,
       gravity: 0.72,
-      ticks: 320,
-      scalar: 1.15,
+      ticks: 150,
+      scalar: 0.75,
       colors: ["#FFE16D", "#22D3EE", "#E879F9", "#FFFFFF"],
       origin: { y: 0.58 },
     });

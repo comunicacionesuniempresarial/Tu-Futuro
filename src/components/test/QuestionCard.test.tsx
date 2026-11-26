@@ -67,7 +67,7 @@ describe("components/test/QuestionCard (delegate)", () => {
     expect(image).toHaveAttribute("decoding", "async");
     expect(image).toHaveAttribute(
       "sizes",
-      "(max-width: 639px) 78vw, (max-width: 1023px) 50vw, 300px"
+      "(max-width: 639px) calc(100vw - 32px), (max-width: 1023px) 50vw, 300px"
     );
   });
 });

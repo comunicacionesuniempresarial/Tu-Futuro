@@ -4,8 +4,6 @@ import Image from "next/image";
 import type { CSSProperties } from "react";
 import { useReducedMotion } from "@/features/shared/hooks/useReducedMotion";
 import type { Question } from "@/lib/scoring/types";
-import { useIsMobile } from "@/features/shared/hooks/useIsMobile";
-import MobileOptionGrid from "./MobileOptionGrid";
 
 interface QuestionCardProps {
   question: Question;
@@ -71,10 +69,10 @@ export function AnswerStamp({ prefersReduced }: { prefersReduced: boolean }) {
  */
 function QuestionTitle({ text }: { text: string }) {
   return (
-    <div className="glass-panel holographic-glow w-full max-w-3xl mx-auto rounded-2xl p-4 md:p-5 mb-3 flex flex-col items-center text-center relative">
+    <div className="glass-panel holographic-glow w-full max-w-3xl mx-auto rounded-2xl px-3 py-2.5 sm:p-4 md:p-5 flex flex-col items-center text-center relative">
       <svg
         aria-hidden="true"
-        className="mb-1 h-7 w-7 text-[var(--color-neon-secondary)] opacity-80"
+        className="mb-1 h-5 w-5 sm:h-7 sm:w-7 text-[var(--color-neon-secondary)] opacity-80"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -85,7 +83,7 @@ function QuestionTitle({ text }: { text: string }) {
         <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z" />
         <path d="M4 5.5v16M8 7h8M8 11h8" />
       </svg>
-      <h2 className="font-display text-2xl md:text-4xl font-black text-[var(--color-neon-primary)] drop-shadow-[0_0_22px_color-mix(in_srgb,var(--color-neon-primary)_48%,transparent)] leading-tight">
+      <h2 tabIndex={-1} data-question-heading className="font-display text-xl sm:text-2xl md:text-4xl font-black text-[var(--color-neon-primary)] drop-shadow-[0_0_22px_color-mix(in_srgb,var(--color-neon-primary)_48%,transparent)] leading-tight">
         {text}
       </h2>
       <div className="mt-2 h-1 w-20 mx-auto bg-[linear-gradient(135deg,var(--color-neon-primary),var(--color-neon-secondary))] rounded-full" />
@@ -118,10 +116,15 @@ function OptionCard({
       type="button"
       data-option={index}
       data-selected={selected}
-      onClick={() => onChange(index)}
+      onClick={(event) => {
+        if ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") {
+          navigator.vibrate?.(10);
+        }
+        onChange(index);
+      }}
       aria-label={`${option} — opción ${String.fromCharCode(65 + index)}`}
       aria-pressed={selected}
-      className={`question-card mystic-card group relative flex shrink-0 snap-center flex-col justify-between aspect-[4/5] min-h-[250px] w-[78vw] max-w-[300px] sm:w-auto sm:max-w-none sm:min-h-[280px] md:min-h-[310px] rounded-2xl overflow-hidden text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-neon-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-bg)] cursor-pointer ${
+      className={`question-card mystic-card group relative flex min-h-20 w-full min-w-0 items-center text-left sm:aspect-[4/5] sm:min-h-[280px] sm:flex-col sm:justify-between sm:text-center md:min-h-[310px] rounded-2xl overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-neon-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-bg)] cursor-pointer ${
         selected
           ? "neon-border mystic-card-glow ring-2 ring-[var(--color-neon-primary)] scale-[1.02]"
           : "border border-[var(--color-border)] hover:border-[var(--color-neon-primary)]/70 hover:shadow-[0_0_28px_color-mix(in_srgb,var(--color-neon-primary)_30%,transparent)]"
@@ -137,10 +140,9 @@ function OptionCard({
             src={image}
             alt=""
             fill
-            sizes="(max-width: 639px) 78vw, (max-width: 1023px) 50vw, 300px"
+            sizes="(max-width: 639px) calc(100vw - 32px), (max-width: 1023px) 50vw, 300px"
             loading={index === 0 ? "eager" : "lazy"}
             decoding="async"
-            quality={60}
             className="object-cover object-center transition-transform duration-700 ease-out group-hover:scale-110"
           />
         ) : (
@@ -167,9 +169,9 @@ function OptionCard({
       )}
 
       {/* Letra de la opción (A, B, C, D, E) en la esquina superior derecha */}
-      <div className="relative z-20 flex justify-end p-3 sm:p-4">
+      <div className="relative z-20 flex shrink-0 p-2 sm:w-full sm:justify-end sm:p-4">
         <span
-          className={`w-9 h-9 rounded-xl flex items-center justify-center text-sm font-black transition-all duration-300 shadow-lg ${
+          className={`w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl flex items-center justify-center text-sm font-black transition-all duration-300 shadow-lg ${
             selected
               ? "bg-[linear-gradient(135deg,var(--color-neon-primary),var(--color-neon-secondary))] text-[var(--color-deep)] shadow-[0_0_16px_color-mix(in_srgb,var(--color-neon-primary)_70%,transparent)]"
               : "bg-[var(--color-deep)]/80 text-[var(--color-text-primary)] border border-white/25 group-hover:border-[var(--color-neon-primary)]/75 group-hover:bg-[var(--color-deep)]/95"
@@ -180,162 +182,52 @@ function OptionCard({
       </div>
 
       {/* Contenido de texto: caja de texto con fondo translúcido y tipografía grande y clara */}
-      <div className="relative z-20 flex flex-1 flex-col items-center justify-center px-3.5 py-2 sm:px-4 sm:py-3 text-center">
-        <div className="w-full rounded-xl bg-[var(--color-deep)]/95 border border-white/25 p-4 sm:p-5 group-hover:border-[var(--color-neon-primary)]/65 transition-colors shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
-            <p className="font-black text-lg sm:text-xl md:text-[21px] leading-snug tracking-tight text-[var(--color-text-primary)] text-balance drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
+      <div className="relative z-20 flex min-w-0 flex-1 flex-col items-center justify-center py-2 sm:px-4 sm:py-3">
+        <div className="w-full rounded-xl bg-[var(--color-deep)]/95 border border-white/25 px-2.5 py-2 sm:p-5 group-hover:border-[var(--color-neon-primary)]/65 transition-colors shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
+            <p className="font-bold text-sm min-[375px]:text-base sm:text-xl md:text-[21px] leading-snug tracking-tight text-[var(--color-text-primary)] text-balance drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
               {option}
             </p>
         </div>
       </div>
 
       {/* Zona inferior para el sello de confirmación */}
-      <div className="relative z-20 flex justify-center items-center pb-3 sm:pb-4 min-h-[40px]">
-        {selected && (
-          <div className="flex items-center justify-center">
-            <AnswerStamp prefersReduced={prefersReduced} />
-          </div>
-        )}
+      <div className="relative z-20 grid w-10 shrink-0 place-items-center sm:min-h-10 sm:w-full sm:pb-4">
+        {selected && <AnswerStamp prefersReduced={prefersReduced} />}
       </div>
     </button>
   );
 }
 
-/**
- * Cuadrícula de cards responsiva y simétrica según la cantidad de opciones:
- * 5 opciones -> grid 5 columnas en lg
- * 4 opciones -> grid 4 columnas en lg
- * 2 opciones -> grid 2 columnas
- */
-function getDesktopGridClass(count: number): string {
-  if (count === 5) {
-    return "question-options-grid flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain px-1 pb-3 sm:grid sm:grid-cols-2 sm:overflow-visible md:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-4 w-full max-w-6xl mx-auto justify-start sm:justify-center auto-rows-fr";
-  }
-  if (count === 4) {
-    return "question-options-grid flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain px-1 pb-3 sm:grid sm:grid-cols-2 sm:overflow-visible lg:grid-cols-4 gap-4 w-full max-w-5xl mx-auto justify-start sm:justify-center auto-rows-fr";
-  }
-  if (count === 2) {
-    return "question-options-grid flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain px-1 pb-3 sm:grid sm:grid-cols-2 sm:overflow-visible gap-4 w-full max-w-2xl mx-auto justify-start sm:justify-center auto-rows-fr";
-  }
-  if (count === 3) {
-    return "question-options-grid flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain px-1 pb-3 sm:grid sm:grid-cols-3 sm:overflow-visible gap-4 w-full max-w-4xl mx-auto justify-start sm:justify-center auto-rows-fr";
-  }
-  return "question-options-grid flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain px-1 pb-3 sm:grid sm:grid-cols-2 sm:overflow-visible lg:grid-cols-3 gap-4 w-full max-w-4xl mx-auto justify-start sm:justify-center auto-rows-fr";
-}
+const GRID_COLUMNS: Record<number, string> = {
+  2: "sm:grid-cols-2 max-w-2xl",
+  3: "sm:grid-cols-3 max-w-4xl",
+  4: "sm:grid-cols-2 lg:grid-cols-4 max-w-5xl",
+  5: "sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 max-w-6xl",
+};
 
-/**
- * Componente principal de tarjeta de pregunta.
- * Soporta single-choice, likert-5 y binary question types.
- */
-export default function QuestionCard({
-  question,
-  value,
-  onChange,
-}: QuestionCardProps) {
+export default function QuestionCard({ question, value, onChange }: QuestionCardProps) {
   const prefersReduced = useReducedMotion();
-  const isMobile = useIsMobile();
+  const options = question.options;
+  if (!options?.length) return null;
 
-  // Single choice
-  if (question.type === "single-choice" && question.options) {
-    const visibleOptions = question.options.slice(0, 4);
-    return (
-      <div className="space-y-4">
-        <QuestionTitle text={question.text} />
-        {isMobile ? (
-          <MobileOptionGrid
-            options={visibleOptions}
-            value={value}
-            onChange={onChange}
+  const valueOffset = question.type === "likert-5" ? 1 : 0;
+
+  return (
+    <div className="space-y-3 sm:space-y-4">
+      <QuestionTitle text={question.text} />
+      <div className={`mx-auto grid w-full auto-rows-fr gap-2.5 sm:gap-4 ${GRID_COLUMNS[options.length] ?? "max-w-4xl sm:grid-cols-2 lg:grid-cols-3"}`}>
+        {options.map((option, index) => (
+          <OptionCard
+            key={index}
+            option={option}
+            index={index}
+            selected={value === index + valueOffset}
+            image={question.images?.[index]}
+            onChange={(index) => onChange(index + valueOffset)}
+            prefersReduced={prefersReduced}
           />
-        ) : (
-          <div className={getDesktopGridClass(visibleOptions.length)}>
-            {visibleOptions.map((option, index) => {
-              const selected = value === index;
-              return (
-                <OptionCard
-                  key={index}
-                  option={option}
-                  index={index}
-                  selected={selected}
-                  image={question.images?.[index]}
-                  onChange={onChange}
-                  prefersReduced={prefersReduced}
-                />
-              );
-            })}
-          </div>
-        )}
+        ))}
       </div>
-    );
-  }
-
-  // Likert 5-point
-  if (question.type === "likert-5" && question.options) {
-    // Likert values are 1-based (1–5); OptionCard sends 0-based index.
-    const likertChange = (idx: number) => onChange([1, 2, 3, 4, 5][idx] ?? 5);
-    const visibleOptions = question.options.slice(0, 5);
-    return (
-      <div className="space-y-5">
-        <QuestionTitle text={question.text} />
-        {isMobile ? (
-          <MobileOptionGrid
-            options={visibleOptions}
-            value={value}
-            onChange={likertChange}
-          />
-        ) : (
-          <div className={getDesktopGridClass(visibleOptions.length)}>
-            {visibleOptions.map((option, index) => {
-              const selected = value === index + 1;
-              return (
-                <OptionCard
-                  key={index}
-                  option={option}
-                  index={index}
-                  selected={selected}
-                  image={question.images?.[index]}
-                  onChange={likertChange}
-                  prefersReduced={prefersReduced}
-                />
-              );
-            })}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // Binary
-  if (question.type === "binary" && question.options) {
-    return (
-      <div className="space-y-5">
-        <QuestionTitle text={question.text} />
-        {isMobile ? (
-          <MobileOptionGrid
-            options={question.options}
-            value={value}
-            onChange={onChange}
-          />
-        ) : (
-          <div className={getDesktopGridClass(question.options.length)}>
-            {question.options.map((option, index) => {
-              const selected = value === index;
-              return (
-                <OptionCard
-                  key={index}
-                  option={option}
-                  index={index}
-                  selected={selected}
-                  image={question.images?.[index]}
-                  onChange={onChange}
-                  prefersReduced={prefersReduced}
-                />
-              );
-            })}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  return null;
+    </div>
+  );
 }

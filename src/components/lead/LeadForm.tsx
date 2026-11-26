@@ -1,43 +1,18 @@
 "use client";
 
-import { useState } from "react";
-import { LeadFormSchema } from "@/lib/schemas";
+import { useRef, useState } from "react";
+import Link from "next/link";
 import AnimatedPlaceholder from "@/features/shared/ui/AnimatedPlaceholder";
+import { reportJourneyEvent } from "@/lib/journey";
 
 interface LeadFormProps {
-  scores: {
-    intereses: number;
-    personalidad: number;
-    habilidades: number;
-    motivacion: number;
-  };
-  riasecProfile: { R: number; I: number; A: number; S: number; E: number; C: number };
-  arquetipo: string;
-  top3: { carrera: string; compatibilidad: number }[];
-  respuestas: Record<string, string | number>;
-  // Fase 2: resultados del scoring persistidos con el lead
-  modality: "presencial" | "virtual";
-  confidence: "high" | "medium" | "low";
-  aptitudeVec?: number[];
-  valuesVec?: number[];
-  ranking?: { programId: string; compatibility: number }[];
-  /** Modo prueba (?prueba=1): marca el lead como es_prueba=true en la BD */
+  respuestas: Record<string, number>;
   esPrueba?: boolean;
 }
 
-export default function LeadForm({
-  scores,
-  riasecProfile,
-  arquetipo,
-  top3,
-  respuestas,
-  modality,
-  confidence,
-  aptitudeVec,
-  valuesVec,
-  ranking,
-  esPrueba = false,
-}: LeadFormProps) {
+export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps) {
+  const pendingSubmit = useRef(false);
+  const requestId = useRef<string | null>(null);
   const [formData, setFormData] = useState({
     nombre: "",
     email: "",
@@ -62,50 +37,23 @@ export default function LeadForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (pendingSubmit.current) return;
+    pendingSubmit.current = true;
     setSubmitError("");
-
-    const result = LeadFormSchema.safeParse(formData);
-    if (!result.success) {
-      const fieldErrors: Record<string, string> = {};
-      result.error.issues.forEach((issue) => {
-        const field = issue.path[0] as string;
-        if (field) {
-          fieldErrors[field] = issue.message;
-        }
-      });
-      setErrors(fieldErrors);
-      return;
-    }
-
+    setErrors({});
     setIsSubmitting(true);
 
     try {
-      const payload = {
-        ...formData,
-        respuestas,
-        scores,
-        riasecProfile,
-        arquetipo,
-        modality,
-        confidence,
-        ...(aptitudeVec ? { aptitudeVec } : {}),
-        ...(valuesVec ? { valuesVec } : {}),
-        ...(ranking ? { ranking } : {}),
-        top3,
-        // Idempotencia: mismo requestId no duplica en la BD
-        requestId:
-          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-            ? crypto.randomUUID()
-            : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
-        // Modo prueba: el form real nunca envía este campo (la BD aplica false)
-        ...(esPrueba ? { esPrueba: true } : {}),
-      };
-
+      requestId.current ??= crypto.randomUUID?.() ?? String(Date.now());
+      const startedAt = performance.now();
       const response = await fetch("/api/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...formData, respuestas, esPrueba, requestId: requestId.current }),
       });
+      if (!esPrueba) {
+        reportJourneyEvent("lead_response", Math.round(performance.now() - startedAt), response.status);
+      }
 
       if (!response.ok) {
         const data = await response.json();
@@ -116,16 +64,27 @@ export default function LeadForm({
             if (field) fieldErrors[field] = err.message;
           });
           setErrors(fieldErrors);
+          if (fieldErrors.respuestas) setSubmitError(fieldErrors.respuestas);
         } else {
           setSubmitError(data.error || "Error al enviar. Intenta de nuevo.");
         }
         return;
       }
 
+      const { result } = await response.json();
+      if (result) {
+        try {
+          sessionStorage.setItem("tufuturo-results", JSON.stringify(result));
+        } catch {
+          // The original result is still available if storage rejects the update.
+        }
+      }
       setSubmitted(true);
     } catch {
+      if (!esPrueba) reportJourneyEvent("lead_connection_error");
       setSubmitError("Error de conexión. Intenta de nuevo.");
     } finally {
+      pendingSubmit.current = false;
       setIsSubmitting(false);
     }
   };
@@ -142,13 +101,13 @@ export default function LeadForm({
             <path d="M17 19h4" />
           </svg>
         </div>
-        <h3 className="text-2xl md:text-3xl font-black text-[var(--color-text-primary)]">
+        <h2 className="text-2xl md:text-3xl font-black text-[var(--color-text-primary)]">
           ¡Gracias, {formData.nombre}!
-        </h3>
+        </h2>
         <p className="text-[var(--color-text-secondary)] text-lg leading-relaxed">
-          Tu resultado está guardado. Podés verlo ahora.
+          Recibimos tus datos. Puedes ver y descargar tu tarjeta de resultados en esta pestaña.
         </p>
-        <a
+        <Link
           href="/resultados"
           className="inline-flex items-center gap-2 brand-gradient text-[var(--color-deep)] font-bold px-8 py-3.5 rounded-2xl transition-all duration-300 hover:scale-105 hover:shadow-2xl hover:shadow-[0_0_30px_color-mix(in_srgb,var(--color-neon-primary)_30%,transparent)]"
         >
@@ -156,20 +115,13 @@ export default function LeadForm({
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
           </svg>
-        </a>
+        </Link>
       </div>
     );
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="mb-6">
-        <h3 className="text-2xl font-black text-[var(--color-text-primary)]">
-          Un paso más
-        </h3>
-        <p className="text-base text-[var(--color-text-secondary)] mt-1">Solo necesitamos tus datos para guardar tu resultado</p>
-      </div>
-
+    <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
       {/* Nombre */}
       <div className="space-y-2">
         <label htmlFor="lead-nombre" className="block text-base font-semibold text-[var(--color-text-primary)]">
@@ -179,6 +131,10 @@ export default function LeadForm({
           <input
             id="lead-nombre"
             type="text"
+            autoComplete="name"
+            minLength={2}
+            maxLength={100}
+            required
             value={formData.nombre}
             aria-invalid={Boolean(errors.nombre)}
             aria-describedby={errors.nombre ? "lead-nombre-error" : undefined}
@@ -203,6 +159,9 @@ export default function LeadForm({
           <input
             id="lead-email"
             type="email"
+            autoComplete="email"
+            maxLength={200}
+            required
             value={formData.email}
             aria-invalid={Boolean(errors.email)}
             aria-describedby={errors.email ? "lead-email-error" : undefined}
@@ -227,6 +186,10 @@ export default function LeadForm({
           <input
             id="lead-celular"
             type="tel"
+            autoComplete="tel"
+            inputMode="tel"
+            maxLength={30}
+            required
             value={formData.celular}
             aria-invalid={Boolean(errors.celular)}
             aria-describedby={errors.celular ? "lead-celular-error" : undefined}
@@ -248,6 +211,7 @@ export default function LeadForm({
           <input
             id="lead-consentimiento"
             type="checkbox"
+            required
             checked={formData.consentimiento}
             aria-invalid={Boolean(errors.consentimiento)}
             aria-describedby={errors.consentimiento ? "lead-consentimiento-error" : undefined}
@@ -284,7 +248,7 @@ export default function LeadForm({
 
       {/* Submit error */}
       {submitError && (
-        <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-sm text-red-400">
+        <div role="alert" className="bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-sm text-red-400">
           {submitError}
         </div>
       )}
@@ -295,7 +259,7 @@ export default function LeadForm({
         disabled={isSubmitting}
         className="card-glow w-full py-4 rounded-xl font-bold brand-gradient text-[var(--color-deep)] text-lg transition-all duration-300 hover:scale-[1.02] hover:shadow-2xl active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        {isSubmitting ? "Guardando..." : "Guardar resultado"}
+        {isSubmitting ? "Enviando…" : "Enviar mis datos"}
       </button>
     </form>
   );

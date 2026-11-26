@@ -1,8 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import LeadsTable, { statusLabel, modalityLabel, type Lead } from "@/components/admin/LeadsTable";
-import LeadDetail from "@/components/admin/LeadDetail";
+import type { AdminLeadDetail } from "@/lib/supabase";
+
+const LeadDetail = dynamic(() => import("@/components/admin/LeadDetail"));
+const EXPORT_PAGE_SIZE = 1000;
 
 /**
  * CSV/Excel formula-injection guard: any string that could be interpreted as
@@ -19,7 +23,8 @@ type ExportMessage = {
 } | null;
 
 export default function AdminLeadsPage() {
-  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
+  const [selectedLead, setSelectedLead] = useState<{ lead: AdminLeadDetail; canDelete: boolean } | null>(null);
+  const detailRequest = useRef<AbortController | null>(null);
   const [search, setSearch] = useState("");
   const [archetype, setArchetype] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -28,33 +33,55 @@ export default function AdminLeadsPage() {
   const [includePruebas, setIncludePruebas] = useState(false);
   const [message, setMessage] = useState<ExportMessage>(null);
   const [exporting, setExporting] = useState(false);
+  const [revision, setRevision] = useState(0);
+
+  const handleSelectLead = async ({ id }: Lead) => {
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    setMessage(null);
+    try {
+      const response = await fetch(`/api/admin/leads?id=${id}`, { signal: controller.signal });
+      if (!response.ok) throw new Error("No se pudo cargar el contacto");
+      const detail = await response.json();
+      if (!controller.signal.aborted) setSelectedLead(detail);
+    } catch {
+      if (!controller.signal.aborted) {
+        setMessage({ kind: "error", text: "No se pudo cargar el contacto. Intenta de nuevo." });
+      }
+    }
+  };
 
   const handleExport = async () => {
     setMessage(null);
     setExporting(true);
 
     try {
-      // Export uses the CURRENT filters plus pageSize=1000 so ALL matching
-      // leads are included, not just the first page of the table.
+      // Recorre todas las páginas que coinciden con los filtros actuales.
       const params = new URLSearchParams({
         search,
         archetype,
         dateFrom,
         dateTo,
         estado,
-        pageSize: "1000",
+        pageSize: String(EXPORT_PAGE_SIZE),
+        includeTotal: "false",
       });
       // Mismo toggle que la tabla: OFF (default) excluye leads de prueba.
       if (!includePruebas) params.set("esPrueba", "false");
-      const res = await fetch(`/api/admin/leads?${params}`);
-      const data = await res.json();
-
-      if (!res.ok) {
-        setMessage({ kind: "error", text: "Error al exportar" });
-        return;
+      const leads: Lead[] = [];
+      for (;;) {
+        const res = await fetch(`/api/admin/leads?${params}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Error al exportar");
+        if (!data.leads?.length) break;
+        leads.push(...data.leads);
+        const last: Lead = data.leads[data.leads.length - 1];
+        params.set("beforeTimestamp", last.timestamp);
+        params.set("beforeId", String(last.id));
       }
 
-      if (!data.leads || data.leads.length === 0) {
+      if (leads.length === 0) {
         setMessage({ kind: "error", text: "No hay leads para exportar" });
         return;
       }
@@ -166,12 +193,13 @@ export default function AdminLeadsPage() {
       const centeredCols = new Set([4, 6, 7, 11, 12]);
 
       // Filas de datos (3..n): banding con pares en azul claro
-      data.leads.forEach((lead: Lead) => {
+      const exportDate = new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota" });
+      leads.forEach((lead) => {
         const row = sheet.addRow([
           sanitizeCell(lead.nombre),
           sanitizeCell(lead.email),
           sanitizeCell(lead.celular),
-          sanitizeCell(new Date(lead.timestamp).toLocaleDateString("es-CO")),
+          sanitizeCell(exportDate.format(new Date(lead.timestamp))),
           sanitizeCell(lead.arquetipo),
           modalityLabel(lead.modality),
           confianzaLabel(lead.confidence),
@@ -216,7 +244,7 @@ export default function AdminLeadsPage() {
 
       setMessage({
         kind: "success",
-        text: `${data.leads.length} leads exportados`,
+        text: `${leads.length} leads exportados`,
       });
     } catch (error) {
       console.error("Export error:", error);
@@ -270,7 +298,8 @@ export default function AdminLeadsPage() {
       )}
 
       <LeadsTable
-        onSelectLead={setSelectedLead}
+        revision={revision}
+        onSelectLead={handleSelectLead}
         search={search}
         onSearchChange={setSearch}
         archetype={archetype}
@@ -287,11 +316,13 @@ export default function AdminLeadsPage() {
 
       {selectedLead && (
         <LeadDetail
-          lead={selectedLead}
+          lead={selectedLead.lead}
+          canDelete={selectedLead.canDelete}
           onClose={() => setSelectedLead(null)}
+          onSaved={() => setRevision((current) => current + 1)}
           onDeleted={() => {
             setSelectedLead(null);
-            window.location.reload();
+            setRevision((current) => current + 1);
           }}
         />
       )}

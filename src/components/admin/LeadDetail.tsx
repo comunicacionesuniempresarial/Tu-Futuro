@@ -3,11 +3,14 @@
 import { useEffect, useState } from "react";
 import { QUESTION_BANK } from "@/lib/questions/question-bank";
 import { LEAD_STATUSES } from "@/lib/schemas";
-import { modalityLabel, type Lead } from "@/components/admin/LeadsTable";
+import { modalityLabel } from "@/components/admin/LeadsTable";
+import type { AdminLeadDetail } from "@/lib/supabase";
 
 interface LeadDetailProps {
-  lead: Lead;
+  lead: AdminLeadDetail;
+  canDelete: boolean;
   onClose: () => void;
+  onSaved: () => void;
   onDeleted: () => void;
 }
 
@@ -19,7 +22,7 @@ function confidenceLabel(c?: string | null): string {
   return "—";
 }
 
-export default function LeadDetail({ lead, onClose, onDeleted }: LeadDetailProps) {
+export default function LeadDetail({ lead, canDelete, onClose, onSaved, onDeleted }: LeadDetailProps) {
   const [estado, setEstado] = useState(lead.estado || "nuevo");
   const [notas, setNotas] = useState(lead.notas || "");
   const [saving, setSaving] = useState(false);
@@ -37,6 +40,7 @@ export default function LeadDetail({ lead, onClose, onDeleted }: LeadDetailProps
         body: JSON.stringify({ id: lead.id, estado, notas }),
       });
       setSaveMsg(res.ok ? "ok" : "error");
+      if (res.ok) onSaved();
     } catch {
       setSaveMsg("error");
     } finally {
@@ -353,7 +357,7 @@ export default function LeadDetail({ lead, onClose, onDeleted }: LeadDetailProps
             </div>
           )}
 
-          {/* Delete */}
+          {canDelete && (
           <div className="pt-2">
             <button
               onClick={handleDelete}
@@ -366,6 +370,7 @@ export default function LeadDetail({ lead, onClose, onDeleted }: LeadDetailProps
               <p className="text-sm text-red-600 text-center mt-2">{deleteMsg}</p>
             )}
           </div>
+          )}
         </div>
       </div>
     </div>

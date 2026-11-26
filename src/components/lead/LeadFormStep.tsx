@@ -4,26 +4,15 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useTestStore } from "@/stores/test-store";
-import { programs } from "@/lib/programs";
-import type { RIASECProfile, ModalityResult, Archetype, ScoringResult } from "@/lib/scoring/types";
 import LeadForm from "./LeadForm";
 import BrandHeader from "@/features/landing/BrandHeader";
+import { Footer } from "@/components/shared/Footer";
+import { reportJourneyEvent } from "@/lib/journey";
 
-interface ResultsData {
-  riasecProfile: RIASECProfile;
-  modalityResult: ModalityResult;
-  archetype: Archetype;
-  aptitudeVec: number[];
-  valuesVec: number[];
-  rankedResults: ScoringResult[];
-  answers: Record<string, number>;
-}
-
-function loadResults(): ResultsData | null {
-  if (typeof window === "undefined") return null;
+function loadAnswers(): Record<string, number> | null {
   try {
     const stored = sessionStorage.getItem("tufuturo-results");
-    return stored ? JSON.parse(stored) : null;
+    return stored ? JSON.parse(stored)?.answers ?? null : null;
   } catch {
     return null;
   }
@@ -31,8 +20,9 @@ function loadResults(): ResultsData | null {
 
 export default function LeadFormStep({ esPrueba = false }: { esPrueba?: boolean }) {
   const router = useRouter();
-  const { isCompleted, resetTest } = useTestStore();
-  const [data, setData] = useState<ResultsData | null>(null);
+  const isCompleted = useTestStore((state) => state.isCompleted);
+  const resetTest = useTestStore((state) => state.resetTest);
+  const [answers, setAnswers] = useState<Record<string, number> | null | undefined>(undefined);
   const [hasHydrated, setHasHydrated] = useState(false);
 
   useEffect(() => {
@@ -44,18 +34,20 @@ export default function LeadFormStep({ esPrueba = false }: { esPrueba?: boolean 
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- lectura post-hidratación para evitar hydration mismatch
-    setData(loadResults());
+    const storedAnswers = loadAnswers();
+    setAnswers(storedAnswers);
+    if (storedAnswers) reportJourneyEvent("form_view");
   }, []);
 
   useEffect(() => {
     if (!hasHydrated) return;
-    if (!data && !isCompleted) {
-      router.push("/test");
+    if (answers === null && !isCompleted) {
+      router.replace(esPrueba ? "/test?prueba=1" : "/test");
     }
-  }, [data, isCompleted, router, hasHydrated]);
+  }, [answers, esPrueba, isCompleted, router, hasHydrated]);
 
-  if (!hasHydrated || !data) {
-    if (hasHydrated && isCompleted) {
+  if (!hasHydrated || !answers) {
+    if (hasHydrated && answers === null && isCompleted) {
       return (
         <div className="min-h-screen bg-[var(--color-bg)] flex items-center justify-center px-4">
           <div className="text-center space-y-6 max-w-md">
@@ -77,7 +69,7 @@ export default function LeadFormStep({ esPrueba = false }: { esPrueba?: boolean 
               <button
                 onClick={() => {
                   resetTest();
-                  router.push("/test");
+                  router.replace(esPrueba ? "/test?prueba=1" : "/test");
                 }}
                 className="inline-flex items-center gap-3 bg-[linear-gradient(135deg,var(--color-neon-primary),var(--color-neon-secondary))] text-[var(--color-deep)] font-bold text-lg px-8 py-4 rounded-2xl shadow-[0_0_24px_color-mix(in_srgb,var(--color-neon-primary)_35%,transparent)] transition-all duration-300 hover:scale-105"
               >
@@ -101,32 +93,8 @@ export default function LeadFormStep({ esPrueba = false }: { esPrueba?: boolean 
     );
   }
 
-  const top3 = data.rankedResults.slice(0, 3);
-  const top3ForLead = top3.map((r) => {
-    const prog = programs.find((p) => p.id === r.programId);
-    return {
-      carrera: prog?.name || "",
-      compatibilidad: Math.round(r.overallScore),
-    };
-  });
-
-  const scores = {
-    intereses: Math.round(data.riasecProfile.R * 100),
-    personalidad: Math.round(data.riasecProfile.I * 100),
-    habilidades: Math.round(data.riasecProfile.A * 100),
-    motivacion: Math.round(data.riasecProfile.S * 100),
-  };
-
-  const riasecProfile = {
-    R: Math.round(data.riasecProfile.R * 100),
-    I: Math.round(data.riasecProfile.I * 100),
-    A: Math.round(data.riasecProfile.A * 100),
-    S: Math.round(data.riasecProfile.S * 100),
-    E: Math.round(data.riasecProfile.E * 100),
-    C: Math.round(data.riasecProfile.C * 100),
-  };
-
   return (
+    <>
     <div data-theme="dark" className="min-h-screen bg-[var(--color-bg)] flex flex-col relative overflow-hidden">
       {/* Lienzo del duelo — orbes dorados y turquesas */}
       <div aria-hidden="true" className="ambient-bg" />
@@ -138,42 +106,31 @@ export default function LeadFormStep({ esPrueba = false }: { esPrueba?: boolean 
 
       <BrandHeader />
 
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 pt-32 pb-16">
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 pt-20 pb-12 sm:pt-24 sm:pb-16">
         <div className="w-full max-w-lg animate-fade-in">
-          <div className="text-center mb-10">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--color-neon-primary)]/40 bg-[var(--color-surface)]/60 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-neon-primary)] mb-4">
-              ✦ Paso final
-            </span>
-            <h1 className="font-display text-4xl lg:text-5xl font-bold tracking-tight mb-3 text-[var(--color-neon-primary)] drop-shadow-[0_0_20px_color-mix(in_srgb,var(--color-neon-primary)_35%,transparent)]">
-              Guarda tu resultado
+          <div className="mb-4 text-center sm:mb-6">
+            <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--color-neon-primary)]">
+              Recibe orientación de admisiones
             </h1>
-            <p className="text-[var(--color-text-secondary)] text-lg md:text-xl font-medium">
-              Regístrate para que no pierdas tu análisis.
+            <p className="mt-2 text-sm leading-relaxed text-[var(--color-text-secondary)] sm:text-base">
+              Deja tus datos si quieres que te contactemos. Tu resultado está disponible en esta pestaña.
             </p>
+            <Link
+              href="/resultados"
+              prefetch={false}
+              className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--color-neon-primary)] underline underline-offset-4"
+            >
+              Ver mis resultados sin registrarme
+            </Link>
           </div>
 
-          <div className="glass-panel neon-border rounded-3xl p-6 md:p-8 shadow-[0_8px_40px_rgba(0,0,0,0.45)]">
-            <LeadForm
-              scores={scores}
-              riasecProfile={riasecProfile}
-              arquetipo={data.archetype.id}
-              top3={top3ForLead}
-              respuestas={data.answers}
-              esPrueba={esPrueba}
-              modality={data.modalityResult.recommendation}
-              confidence={data.modalityResult.confidence}
-              aptitudeVec={data.aptitudeVec}
-              valuesVec={data.valuesVec}
-              ranking={(data.rankedResults ?? []).map((r) => ({
-                programId: r.programId,
-                compatibility: Math.round(r.overallScore),
-              }))}
-            />
+          <div className="glass-panel neon-border rounded-3xl p-4 sm:p-6 md:p-8 shadow-[0_8px_40px_rgba(0,0,0,0.45)]">
+            <LeadForm respuestas={answers} esPrueba={esPrueba} />
           </div>
-
-
         </div>
       </main>
     </div>
+    <Footer />
+    </>
   );
 }

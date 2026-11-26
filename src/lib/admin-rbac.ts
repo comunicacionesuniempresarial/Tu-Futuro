@@ -1,11 +1,14 @@
 import crypto from "crypto";
 import { auth } from "@/lib/auth";
-import type { AdminRole } from "@/lib/supabase";
+import { getActiveAdminRole, type AdminRole } from "@/lib/supabase";
 
 export async function getAdminRole(): Promise<AdminRole | null> {
   const session = await auth();
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  return role === "super_admin" || role === "advisor" ? role : null;
+  const user = session?.user as { id?: string; email?: string; role?: string } | undefined;
+  if (!user?.id) return null;
+  // Legacy environment accounts use their email as the JWT subject.
+  if (user.id === user.email) return user.role === "super_admin" ? "super_admin" : null;
+  return getActiveAdminRole(user.id).catch(() => null);
 }
 
 export function hashAdminPassword(password: string) {

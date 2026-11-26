@@ -14,7 +14,8 @@ const navLinks = [
 export default function BrandHeader() {
   const pathname = usePathname();
   const [hasResult, setHasResult] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPath, setMenuPath] = useState<string | null>(null);
+  const menuOpen = menuPath !== null && menuPath === pathname;
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const menuNavRef = useRef<HTMLElement>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -26,12 +27,8 @@ export default function BrandHeader() {
     return () => window.removeEventListener("focus", syncResult);
   }, []);
 
-  useEffect(() => {
-    setMenuOpen(false);
-  }, [pathname]);
-
   const closeMenu = useCallback(() => {
-    setMenuOpen(false);
+    setMenuPath(null);
     menuButtonRef.current?.focus();
   }, []);
 
@@ -101,6 +98,8 @@ export default function BrandHeader() {
       <Link
         key={link.label}
         href={link.href}
+        prefetch={false}
+        onClick={mobile ? closeMenu : undefined}
         className={className}
         aria-current={pathname === link.href ? "page" : undefined}
       >
@@ -133,7 +132,7 @@ export default function BrandHeader() {
           aria-label={menuOpen ? "Cerrar menú" : "Abrir menú"}
           aria-expanded={menuOpen}
           aria-controls="public-navigation-mobile"
-          onClick={() => setMenuOpen((open) => !open)}
+          onClick={() => setMenuPath(menuOpen ? null : pathname)}
           className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-elevated)] hover:text-[var(--color-neon-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-neon-primary)] md:hidden"
         >
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">

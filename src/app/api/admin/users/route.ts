@@ -13,7 +13,7 @@ const UserSchema = z.object({
 });
 
 const UserUpdateSchema = z.object({
-  id: z.union([z.number().int().positive(), z.string().regex(/^\d+$/).transform(Number)]),
+  id: z.uuid(),
   nombre: z.string().trim().min(2).max(100).optional(),
   role: z.enum(["super_admin", "advisor"]).optional(),
   activo: z.boolean().optional(),
@@ -59,7 +59,7 @@ export async function PATCH(request: NextRequest) {
   if (fields.role) patch.role = fields.role;
   if (typeof fields.activo === "boolean") patch.activo = fields.activo;
   if (fields.password) Object.assign(patch, hashAdminPassword(fields.password));
-  try { return NextResponse.json({ user: await updateAdminUser(String(id), patch) }, { headers: NO_STORE }); }
+  try { return NextResponse.json({ user: await updateAdminUser(id, patch) }, { headers: NO_STORE }); }
   catch { return NextResponse.json({ error: "No se pudo actualizar el usuario" }, { status: 400, headers: NO_STORE }); }
 }
 
@@ -67,8 +67,8 @@ export async function DELETE(request: NextRequest) {
   if (!isSameOrigin(request)) return NextResponse.json({ error: "Origen no permitido" }, { status: 403, headers: NO_STORE });
   const denied = await requireSuperAdmin();
   if (denied) return denied;
-  const body = await request.json().catch(() => null) as { id?: string } | null;
-  if (!body?.id) return NextResponse.json({ error: "Falta el id" }, { status: 400, headers: NO_STORE });
-  try { await deleteAdminUser(body.id); return NextResponse.json({ ok: true }, { headers: NO_STORE }); }
+  const parsed = z.object({ id: z.uuid() }).safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "ID de usuario inválido" }, { status: 400, headers: NO_STORE });
+  try { await deleteAdminUser(parsed.data.id); return NextResponse.json({ ok: true }, { headers: NO_STORE }); }
   catch { return NextResponse.json({ error: "No se pudo eliminar el usuario" }, { status: 400, headers: NO_STORE }); }
 }

@@ -6,19 +6,13 @@ import {
 } from "@/stores/test-store";
 import { QUESTION_BANK } from "@/lib/questions/question-bank";
 import { runScoringPipeline } from "@/lib/scoring/pipeline";
+import { reportJourneyEvent } from "@/lib/journey";
 import QuestionCard from "./QuestionCard";
 import LayerTransition from "./LayerTransition";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useReducedMotion } from "@/features/shared/hooks/useReducedMotion";
 import { useRef, useCallback, useEffect, useState } from "react";
 
-/**
- * Gamified wizard: HP-bar progress (GamifiedProgress), per-answer feedback
- * (AnswerStamp in QuestionCard), directional spring question transitions and
- * Framer Motion layer transitions. Store integration and the scoring call are
- * preserved exactly from the previous wizard.
- */
 const ENCOURAGEMENTS = [
   "Vas desbloqueando tu perfil.",
   "Buena jugada. Sigue con lo primero que pienses.",
@@ -50,76 +44,33 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
     acceptDisclaimer,
   } = useTestStore();
 
-  // Track which layer transitions have been dismissed so we don't re-show them
-  // when the user navigates back and forth.
-  const [dismissedTransitions, setDismissedTransitions] = useState<Set<number>>(new Set());
-  const [dismissedIntro, setDismissedIntro] = useState(false);
-
-  const currentQuestion = step >= 1 && step <= TOTAL_STEPS
-    ? QUESTION_BANK[step - 1]
-    : undefined;
-
+  const currentQuestion = QUESTION_BANK[step - 1];
   const isDisclaimer = !disclaimerAccepted && step === 1 && Object.keys(answers).length === 0;
+  const phase = step === 1 ? 1 : step === 6 ? 2 : step === 11 ? 3 : null;
 
-  // ── Layer transitions ──
-  // After completing the last question of a layer (Q5, Q17), show a
-  // transition screen before the first question of the next layer (Q13, Q18).
-  const isFirstStepOfLayer = step === 6 || step === 11;
-  const boundaryQuestionId =
-    step === 6 ? "Q5" :
-    step === 11 ? "Q17" :
-    null;
-  const boundaryAnswered = boundaryQuestionId
-    ? answers[boundaryQuestionId] !== undefined
-    : false;
-  const currentAnswered = currentQuestion
-    ? answers[currentQuestion.id] !== undefined
-    : false;
-
-  // Show transition only on first step of a layer, when boundary is answered,
-  // current question is not yet answered, AND the user hasn't already dismissed
-  // this transition (so navigating back doesn't re-show it).
-  const transitionLayer =
-    isFirstStepOfLayer && boundaryAnswered && !currentAnswered && !dismissedTransitions.has(step)
-      ? step === 6 ? (2 as const) : step === 11 ? (3 as const) : null
-      : null;
-
-  const showTransition = transitionLayer !== null && !isDisclaimer;
-  const showIntroTransition =
-    disclaimerAccepted &&
-    step === 1 &&
-    Object.keys(answers).length === 0 &&
-    !dismissedIntro &&
-    !isDisclaimer;
-  const showAnyTransition = showIntroTransition || showTransition;
-
-  // Auto-advance timeout ref — cleared if user changes selection before it fires
+  const questionRef = useRef<HTMLDivElement>(null);
   const autoAdvanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Slide direction for question animations
   const [slideDirection, setSlideDirection] = useState<"next" | "prev">("next");
+  const [isAdvancing, setIsAdvancing] = useState(false);
 
-  // In-UI warning banner for missing questions (replaces alert())
-  const [warningMessage, setWarningMessage] = useState<string | null>(null);
+  useEffect(() => {
+    if (!currentQuestion || isDisclaimer) return;
+    questionRef.current?.querySelector<HTMLElement>("[data-question-heading]")?.focus({ preventScroll: true });
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [currentQuestion, isDisclaimer]);
 
   // Abandon confirmation dialog + focus restoration
   const [showAbandonConfirm, setShowAbandonConfirm] = useState(false);
   const abandonTriggerRef = useRef<HTMLButtonElement>(null);
   const abandonDialogRef = useRef<HTMLDivElement>(null);
 
-  // Audio for test (Route 66) — se descarga recién cuando el usuario acepta
-  // iniciar el test o toca el toggle (opt-in explícito, ~8MB no son gratis).
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioStarted = useRef(false);
   const [audioPlaying, setAudioPlaying] = useState(false);
 
-  // Solo limpia si llegó a crearse; no crea ni descarga nada al montar.
   useEffect(() => {
     return () => {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
+      audioRef.current?.pause();
+      audioRef.current = null;
     };
   }, []);
 
@@ -131,97 +82,66 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
       const firstButton = abandonDialogRef.current.querySelector("button") as HTMLButtonElement | null;
       firstButton?.focus();
     }
-    if (!showAbandonConfirm && abandonTriggerRef.current) {
-      // Restore focus to the trigger when dialog closes
-      abandonTriggerRef.current.focus();
-    }
   }, [showAbandonConfirm]);
 
-  const ensureAudio = useCallback(() => {
+  const stopAudio = () => {
+    audioRef.current?.pause();
+    setAudioPlaying(false);
+  };
+
+  const toggleAudio = async () => {
     if (!audioRef.current) {
-      const audio = new Audio("/audio/Route 66.mp3");
+      const audio = new Audio("/audio/route-66-web.m4a");
       audio.loop = true;
       audio.volume = 0.15;
       audioRef.current = audio;
     }
-    return audioRef.current;
-  }, []);
-
-  const startTestAudio = useCallback(() => {
-    if (!audioStarted.current) {
-      ensureAudio().play().catch(() => {});
-      setAudioPlaying(true);
-      audioStarted.current = true;
+    const audio = audioRef.current;
+    if (!audio.paused) {
+      stopAudio();
+      return;
     }
-  }, [ensureAudio]);
-
-  const toggleAudio = useCallback(() => {
-    const audio = ensureAudio();
-    if (audioPlaying) {
-      audio.pause();
-    } else {
-      audio.play().catch(() => {});
+    try {
+      await audio.play();
+      if (audioRef.current === audio) setAudioPlaying(!audio.paused);
+    } catch {
+      if (audioRef.current === audio) setAudioPlaying(false);
     }
-    setAudioPlaying(!audioPlaying);
-  }, [audioPlaying, ensureAudio]);
+  };
 
-  /** Abandon the duel: stop audio and return to the landing. */
-  const abandonDuel = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
+  const clearAdvance = () => {
+    if (autoAdvanceTimer.current !== null) {
+      clearTimeout(autoAdvanceTimer.current);
+      autoAdvanceTimer.current = null;
     }
-    setAudioPlaying(false);
+    setIsAdvancing(false);
+  };
+
+  const abandonDuel = () => {
+    clearAdvance();
+    stopAudio();
+    useTestStore.getState().resetTest();
+    sessionStorage.removeItem("tufuturo-results");
     router.push("/");
-  }, [router]);
+  };
 
-  /** Show abandon confirmation if progress exists, otherwise abandon directly. */
-  const requestAbandon = useCallback(() => {
-    const hasProgress = Object.keys(answers).length > 0;
-    if (hasProgress) {
+  const requestAbandon = () => {
+    clearAdvance();
+    if (Object.keys(answers).length > 0) {
       setShowAbandonConfirm(true);
     } else {
       abandonDuel();
     }
-  }, [answers, abandonDuel]);
-
-  /** Confirm abandon: close dialog and navigate. */
-  const confirmAbandon = useCallback(() => {
-    setShowAbandonConfirm(false);
-    abandonDuel();
-  }, [abandonDuel]);
-
-  // ── Auto-advance on answer selection ──
-  // When the user explicitly selects an answer, wait 300ms (so they see the selection
-  // feedback) then advance to the next question automatically.
-  const handleAnswerSelect = (value: number) => {
-    if (!currentQuestion) return;
-    setAnswer(currentQuestion.id, value);
-
-    if (autoAdvanceTimer.current) {
-      clearTimeout(autoAdvanceTimer.current);
-      autoAdvanceTimer.current = null;
-    }
-
-    if (step < TOTAL_STEPS) {
-      autoAdvanceTimer.current = setTimeout(() => {
-        setSlideDirection("next");
-        nextStep();
-      }, 300);
-    } else {
-      // On the final answer, preserve the selection feedback briefly and go
-      // directly to the form without requiring an extra click.
-      autoAdvanceTimer.current = setTimeout(() => {
-        runScoring();
-      }, 300);
-    }
   };
 
-  // Cleanup auto-advance timer on unmount
+  const dismissAbandon = () => {
+    setShowAbandonConfirm(false);
+    abandonTriggerRef.current?.focus();
+  };
+
   useEffect(() => {
     return () => {
-      if (autoAdvanceTimer.current) {
-        clearTimeout(autoAdvanceTimer.current);
-      }
+      if (autoAdvanceTimer.current !== null) clearTimeout(autoAdvanceTimer.current);
     };
   }, []);
 
@@ -229,6 +149,16 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
   const runScoring = useCallback(() => {
     const state = useTestStore.getState();
     const { answers } = state;
+    const firstUnanswered = QUESTION_BANK.findIndex((question) => {
+      const answer = answers[question.id];
+      const offset = question.type === "likert-5" ? 1 : 0;
+      return !Number.isInteger(answer) || answer < offset || answer >= offset + (question.options?.length ?? 0);
+    });
+    if (firstUnanswered !== -1) {
+      setSlideDirection("prev");
+      setStep(firstUnanswered + 1);
+      return;
+    }
 
     // Run the pure scoring pipeline
     const result = runScoringPipeline(answers);
@@ -259,82 +189,44 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
     setRiasecProfile,
     setModalityResult,
     setArchetypeId,
+    setStep,
     completeTest,
     router,
     esPrueba,
   ]);
 
-  const handleNext = () => {
-    if (isDisclaimer) {
-      acceptDisclaimer();
-      setStep(1);
-      startTestAudio();
-      return;
-    }
+  const startTest = () => {
+    reportJourneyEvent("test_started");
+    acceptDisclaimer();
+    setStep(1);
+  };
 
-    // If on a layer transition screen, dismiss it and stay on the same step
-    // so the user can answer the first question of the new layer.
-    if (showIntroTransition) {
-      setDismissedIntro(true);
-      return;
-    }
-
-    if (showTransition && transitionLayer !== null) {
-      setDismissedTransitions((prev) => new Set(prev).add(step));
-      return;
-    }
-
-    // Validate current question is answered
-    if (currentQuestion) {
-      const answer = answers[currentQuestion.id];
-      if (answer === undefined) {
-        return; // Don't advance if unanswered
-      }
-    }
-
+  const advance = () => {
+    clearAdvance();
     if (step < TOTAL_STEPS) {
       setSlideDirection("next");
       nextStep();
-    } else {
-      // Test complete — stop audio
-      if (audioRef.current) {
-        audioRef.current.pause();
-      }
-      setAudioPlaying(false);
-
-      // Validate minimum answers (allow up to 2 unanswered)
-      const answered = Object.keys(answers).length;
-      const missing = TOTAL_STEPS - answered;
-      if (missing >= 3) {
-        setWarningMessage(
-          `Faltan ${missing} preguntas por responder. Por favor completa al menos todas menos 2.`
-        );
-        // Auto-clear after 4 seconds
-        setTimeout(() => setWarningMessage(null), 4000);
-        return;
-      }
-
-      // Run scoring
-      runScoring();
+      return;
     }
+    stopAudio();
+    runScoring();
+  };
+
+  const handleAnswerSelect = (value: number) => {
+    if (!currentQuestion) return;
+    setAnswer(currentQuestion.id, value);
+    clearAdvance();
+    setIsAdvancing(true);
+    autoAdvanceTimer.current = setTimeout(advance, 300);
   };
 
   const handlePrev = () => {
-    if (autoAdvanceTimer.current) {
-      clearTimeout(autoAdvanceTimer.current);
-      autoAdvanceTimer.current = null;
-    }
-    if (step > 1) {
-      setSlideDirection("prev");
-      prevStep();
-    }
+    clearAdvance();
+    setSlideDirection("prev");
+    prevStep();
   };
 
-  const canGoBack = step > 1 && !isDisclaimer;
-  const canGoNext =
-    isDisclaimer ||
-    showAnyTransition ||
-    (currentQuestion && answers[currentQuestion.id] !== undefined);
+  const currentAnswered = currentQuestion && answers[currentQuestion.id] !== undefined;
 
   // Determine display step for progress bar
   const displayStep = isDisclaimer ? 0 : step;
@@ -412,9 +304,9 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
       {/* Header with progress */}
       <div className="sticky top-0 z-40 glass">
         <div className="w-full overflow-x-clip px-3 py-3 sm:px-6 sm:py-4 relative">
-          <div className="space-y-3">
+          <div className="space-y-2 sm:space-y-3">
             {/* Mana bar — energía mística del duelo */}
-            <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 sm:flex sm:gap-3">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2 sm:flex sm:gap-3">
               <span className="hidden sm:inline text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--color-neon-secondary)] shrink-0">
                 ✦ Energía Mística
               </span>
@@ -450,10 +342,10 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
                   />
                 ))}
               </div>
-              <span className="hidden min-[420px]:inline text-xs font-bold text-[var(--color-text-secondary)] shrink-0 tabular-nums">
-                {isDisclaimer
-                  ? "Intro"
-                  : `Pregunta ${displayStep} de ${TOTAL_STEPS}`}
+              <span className="text-xs font-bold text-[var(--color-text-secondary)] shrink-0 tabular-nums">
+                {isDisclaimer ? "Intro" : (
+                  <><span className="hidden sm:inline">Pregunta </span>{displayStep}/{TOTAL_STEPS}</>
+                )}
               </span>
               {/* Audio toggle */}
               <button
@@ -486,8 +378,8 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
             </div>
 
             <div className="space-y-2 min-w-0">
-              {!isDisclaimer && !showAnyTransition && (
-                <div className="mt-2 flex flex-col items-center justify-center gap-1 rounded-xl border border-[var(--color-neon-secondary)]/25 bg-[var(--color-neon-secondary)]/10 px-4 py-2 text-center shadow-[0_0_22px_color-mix(in_srgb,var(--color-neon-secondary)_12%,transparent)]">
+              {!isDisclaimer && (
+                <div className="flex items-center justify-center gap-x-2 gap-y-1 sm:flex-col rounded-xl border border-[var(--color-neon-secondary)]/25 bg-[var(--color-neon-secondary)]/10 px-2 py-1.5 text-center sm:px-4 sm:py-2 shadow-[0_0_22px_color-mix(in_srgb,var(--color-neon-secondary)_12%,transparent)]">
                   <p className="text-sm sm:text-base font-bold text-[var(--color-neon-primary)] drop-shadow-[0_0_10px_color-mix(in_srgb,var(--color-neon-primary)_35%,transparent)]" aria-live="polite">
                     {ENCOURAGEMENTS[Math.min(ENCOURAGEMENTS.length - 1, Math.floor(displayStep / 4))]}
                   </p>
@@ -502,12 +394,12 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
       </div>
 
       {/* Content */}
-      <div className="flex-1 px-4 pb-6 pt-5 sm:px-6 sm:pt-6 lg:flex lg:items-center lg:justify-center lg:py-6 relative z-10 overflow-x-clip">
+      <div className="flex-1 px-4 pb-6 pt-3 sm:px-6 sm:pt-6 lg:flex lg:items-center lg:justify-center lg:py-6 relative z-10 overflow-x-clip">
         <div className="w-full max-w-6xl mx-auto">
           {/* Disclaimer */}
           {isDisclaimer && (
-            <div className="max-w-3xl mx-auto space-y-6">
-              <div className="rounded-2xl p-6 md:p-8 border border-[var(--color-border)] space-y-5 bg-[var(--color-surface)]/95">
+            <div className="max-w-3xl mx-auto space-y-4 sm:space-y-6">
+              <div className="rounded-2xl p-4 sm:p-6 md:p-8 border border-[var(--color-border)] space-y-5 bg-[var(--color-surface)]/95">
                 <h2 className="flex min-w-0 items-start gap-3 text-xl font-bold text-[var(--color-text-primary)] sm:text-2xl md:text-3xl">
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl text-[var(--color-text-secondary)] sm:h-12 sm:w-12">
                     <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -520,7 +412,7 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
                   </span>
                   <span className="min-w-0 break-words">Descargo de Responsabilidad</span>
                 </h2>
-                <div className="space-y-3 text-[var(--color-text-secondary)] text-lg md:text-xl leading-relaxed">
+                <div className="space-y-3 text-[var(--color-text-secondary)] text-base sm:text-lg md:text-xl leading-relaxed">
                   <p>
                     El test vocacional es una herramienta de orientación{" "}
                     <strong className="text-[var(--color-text-primary)]">
@@ -543,87 +435,57 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
               </div>
 
               <button
-                onClick={handleNext}
-                className="w-full font-bold py-4 rounded-2xl text-[var(--color-text-primary)] bg-[linear-gradient(135deg,var(--color-neon-primary),var(--color-neon-secondary))] transition-transform duration-150 will-change-transform hover:scale-[1.02] active:scale-[0.98] shadow-[0_0_24px_color-mix(in_srgb,var(--color-neon-primary)_35%,transparent)]"
+                onClick={startTest}
+                className="w-full font-bold py-4 rounded-2xl text-[var(--color-deep)] bg-[linear-gradient(135deg,var(--color-neon-primary),var(--color-neon-secondary))] transition-transform duration-150 will-change-transform hover:scale-[1.02] active:scale-[0.98] shadow-[0_0_24px_color-mix(in_srgb,var(--color-neon-primary)_35%,transparent)]"
               >
                 Entendido, empezar
               </button>
             </div>
           )}
 
-          {/* Layer Transition Screen */}
-          {!isDisclaimer && showAnyTransition && (transitionLayer || showIntroTransition) && (
-            <LayerTransition
-              layer={transitionLayer ?? 1}
-              onContinue={handleNext}
-            />
-          )}
+          {!isDisclaimer && currentQuestion && (
+            <div className="space-y-3 sm:space-y-5">
+              {phase && <LayerTransition layer={phase} />}
+              <div
+                key={currentQuestion.id}
+                ref={questionRef}
+                data-question-transition
+                data-direction={slideDirection}
+                className={prefersReduced ? undefined : slideDirection === "next" ? "animate-slide-in-right" : "animate-slide-in-left"}
+              >
+                <QuestionCard
+                  question={currentQuestion}
+                  value={answers[currentQuestion.id]}
+                  onChange={handleAnswerSelect}
+                />
+              </div>
 
-          {/* Questions */}
-          {!isDisclaimer && !showAnyTransition && currentQuestion && (
-            <div className="space-y-5">
-              {/* Warning banner for missing questions */}
-              {warningMessage && (
-                <div
-                  role="alert"
-                  className="rounded-2xl px-5 py-3 border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 text-[var(--color-warning)] text-sm font-medium text-center max-w-3xl mx-auto"
-                >
-                  {warningMessage}
-                </div>
-              )}
-              <MotionConfig reducedMotion={prefersReduced ? "always" : "never"}>
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div
-                    key={currentQuestion.id}
-                    data-question-transition
-                    data-direction={slideDirection}
-                    initial={
-                      prefersReduced
-                        ? false
-                        : slideDirection === "next"
-                          ? { opacity: 0, x: 60 }
-                          : { opacity: 0, x: -60 }
-                    }
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={
-                      prefersReduced
-                        ? undefined
-                        : slideDirection === "next"
-                          ? { opacity: 0, x: -60, transition: { duration: 0.15 } }
-                          : { opacity: 0, x: 60, transition: { duration: 0.15 } }
-                    }
-                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                    className="will-change-transform"
-                  >
-                    <QuestionCard
-                      question={currentQuestion}
-                      value={answers[currentQuestion.id]}
-                      onChange={handleAnswerSelect}
-                    />
-                  </motion.div>
-                </AnimatePresence>
-              </MotionConfig>
-
-              {/* Navigation */}
-              <div className="flex items-center gap-4 max-w-4xl mx-auto">
-                {canGoBack && (
+              <div className="mx-auto flex min-h-11 max-w-4xl items-center gap-3">
+                {step > 1 && (
                   <button
+                    type="button"
                     onClick={handlePrev}
-                    className="flex items-center gap-2 px-6 py-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/60 text-[var(--color-text-secondary)] hover:border-[var(--color-neon-secondary)]/50 hover:text-[var(--color-neon-secondary)] hover:bg-[var(--color-surface)]/90 transition-all duration-300"
+                    className="flex min-h-11 items-center gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/60 px-4 py-2 font-semibold text-[var(--color-text-secondary)] focus-visible:ring-2 focus-visible:ring-[var(--color-neon-primary)]"
                   >
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 17l-5-5m0 0l5-5m-5 5h12" />
                     </svg>
                     Anterior
                   </button>
                 )}
-
-                <div
-                  className="flex min-h-12 flex-1 items-center justify-center rounded-2xl py-3.5 font-bold text-[var(--color-text-secondary)]/40"
-                  aria-live="polite"
-                >
-                  {canGoNext && <span className="text-sm">Avanzando…</span>}
-                </div>
+                {isAdvancing ? (
+                  <p className="flex-1 text-right text-sm text-[var(--color-text-secondary)]" role="status">
+                    Avanzando…
+                  </p>
+                ) : currentAnswered && (
+                  <button
+                    type="button"
+                    onClick={advance}
+                    className="ml-auto min-h-11 rounded-2xl border border-[var(--color-neon-secondary)]/50 bg-[var(--color-surface)]/70 px-4 py-2 font-semibold text-[var(--color-neon-secondary)] focus-visible:ring-2 focus-visible:ring-[var(--color-neon-primary)]"
+                  >
+                    {step === TOTAL_STEPS ? "Ir al formulario" : "Siguiente"}
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -638,7 +500,7 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
               aria-describedby="abandon-dialog-desc"
               className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
               onKeyDown={(e) => {
-                if (e.key === "Escape") setShowAbandonConfirm(false);
+                if (e.key === "Escape") dismissAbandon();
               }}
             >
               <div className="w-full max-w-sm rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-xl space-y-4">
@@ -657,14 +519,14 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
                 <div className="flex gap-3">
                   <button
                     type="button"
-                    onClick={() => setShowAbandonConfirm(false)}
+                    onClick={dismissAbandon}
                     className="flex-1 py-3 rounded-xl font-semibold border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-elevated)] transition-colors"
                   >
                     Seguir
                   </button>
                   <button
                     type="button"
-                    onClick={confirmAbandon}
+                    onClick={abandonDuel}
                     className="flex-1 py-3 rounded-xl font-semibold bg-[var(--color-error)]/20 text-[var(--color-error)] border border-[var(--color-error)]/40 hover:bg-[var(--color-error)]/30 transition-colors"
                   >
                     Abandonar

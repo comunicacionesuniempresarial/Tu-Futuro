@@ -1,5 +1,4 @@
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
-import { MotionGlobalConfig } from "motion/react";
 import TestWizard from "./TestWizard";
 import { useTestStore } from "@/stores/test-store";
 import { QUESTION_BANK } from "@/lib/questions/question-bank";
@@ -36,7 +35,6 @@ describe("TestWizard (features/wizard)", () => {
   const originalMatchMedia = window.matchMedia;
 
   beforeAll(() => {
-    MotionGlobalConfig.skipAnimations = true;
     vi.stubGlobal(
       "Audio",
       class {
@@ -90,20 +88,19 @@ describe("TestWizard (features/wizard)", () => {
   async function answerAndAdvance() {
     const stepBefore = useTestStore.getState().step;
     answerCurrent();
-    // Wait for the store and visible question to advance. Layer boundaries show Stuttgart instead.
+    // Wait for the store and visible question to advance.
     await waitFor(() => {
       expect(useTestStore.getState().step).toBe(stepBefore + 1);
     }, { timeout: 3000 });
 
     const nextQuestion = QUESTION_BANK[stepBefore];
-    if (nextQuestion && stepBefore % 5 !== 0) {
+    if (nextQuestion) {
       await screen.findByText(nextQuestion.text);
     }
   }
 
   function startTest() {
     fireEvent.click(screen.getByRole("button", { name: /Entendido, empezar/ }));
-    fireEvent.click(screen.getByRole("button", { name: "¡Estoy listo!" }));
   }
 
   it("shows the disclaimer first with the gamified progress at zero", () => {
@@ -171,7 +168,7 @@ describe("TestWizard (features/wizard)", () => {
     expect(progressBar()).toHaveAttribute("aria-valuenow", "1");
   });
 
-  it("shows the layer transition between layers 1 and 2, then continues", async () => {
+  it("introduces layer 2 beside its first question without an extra click", async () => {
     render(<TestWizard />);
     startTest();
 
@@ -181,13 +178,12 @@ describe("TestWizard (features/wizard)", () => {
       await answerAndAdvance();
     }
 
-    // Land on step 6 → layer 2 transition screen.
+    // Step 6 introduces layer 2 without blocking its question.
     expect(
       await screen.findByRole("heading", { name: "¡Te estás luciendo!" })
     ).toBeInTheDocument();
     expect(mockRunScoring).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "¡Estoy listo!" }));
 
     expect(
       await screen.findByText(QUESTION_BANK[5].text)
@@ -200,15 +196,11 @@ describe("TestWizard (features/wizard)", () => {
     render(<TestWizard />);
     startTest();
 
-    // Answer Q1..Q14 with auto-advance, dismissing the layer
-    // transition screens that appear after Q5 and Q10.
+    // Answer Q1..Q14 with auto-advance across phase boundaries.
     for (let i = 0; i < 14; i += 1) {
       await screen.findByText(QUESTION_BANK[i].text);
       await answerAndAdvance();
-      if (i === 4 || i === 9) {
-        await screen.findByRole("button", { name: "¡Estoy listo!" });
-        fireEvent.click(screen.getByRole("button", { name: "¡Estoy listo!" }));
-      }
+
     }
 
     // Land on Q15 → answer and advance automatically after the feedback.

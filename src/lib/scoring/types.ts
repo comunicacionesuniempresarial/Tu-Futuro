@@ -79,7 +79,6 @@ export interface Question {
    * - Layer 1: one of the 6 RIASEC dimension letters.
    * - Layer 2: descriptive key (e.g. 'logical', 'communication').
    * - Layer 3: descriptive key (e.g. 'autonomy', 'values').
-   * Modality is derived from Layer 3; it is not a fourth question layer.
    */
   dimension: string;
   /** Question format. */

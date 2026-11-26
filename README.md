@@ -86,6 +86,11 @@ Ejecuta `supabase/schema.sql` en el SQL Editor de tu proyecto Supabase.
 Esto crea la tabla `public.leads` (36 columnas), índices, trigger de
 `updated_at` y habilita RLS.
 
+Antes de desplegar, aplica en orden los archivos de `supabase/migrations/`
+en instalaciones nuevas y existentes. El panel excluye contactos de prueba
+de sus métricas. El formulario requiere `record_lead_attempt` para conservar
+cada resultado sin reemplazar los datos del contacto existente.
+
 ### 4. Desarrollo
 
 ```bash
@@ -124,6 +129,11 @@ valores, recomendaciones de programas y el pipeline completo.
 - **Test real**: `/test` — los leads se guardan con `es_prueba=false`
 - **Modo prueba**: `/test?prueba=1` — los leads se guardan con
   `es_prueba=true` y se filtran del panel admin por defecto
+
+En Vercel, los registros `[journey]` recogen una muestra del 10 % para
+revisar visitas, inicio del test, llegada al formulario, respuesta de la API,
+resultados y LCP/INP/CLS. El payload solo incluye ruta, tamaño de pantalla,
+tiempo, evento y estado HTTP. El historial disponible depende del plan.
 
 ## Licencia
 

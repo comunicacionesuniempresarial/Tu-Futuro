@@ -160,6 +160,20 @@ export function getProgramById(id: string): Program | undefined {
   return programs.find((p) => p.id === id);
 }
 
+export function bestProgramVariants<T extends { programId: string; overallScore: number }>(
+  results: readonly T[]
+): T[] {
+  const byBase = new Map<string, T>();
+  for (const result of results) {
+    const baseId = result.programId.replace(/-virtual$/, "");
+    const existing = byBase.get(baseId);
+    if (!existing || result.overallScore > existing.overallScore) {
+      byBase.set(baseId, result);
+    }
+  }
+  return [...byBase.values()];
+}
+
 /** Official program pages used by result cards. */
 export function getProgramUrl(id: string): string {
   const slugById: Record<string, string> = {
@@ -174,6 +188,7 @@ export function getProgramUrl(id: string): string {
     "negocios-internacionales": "negocios-internacionales",
     finanzas: "finanzas-y-comercio-exterior",
     "negocios-turisticos": "negocios-turisticos-y-hoteleros",
+    "negocios-turisticos-virtual": "negocios-turisticos-y-hoteleros-virtual",
   };
   return `https://uniempresarial.edu.co/${slugById[id] ?? "pregrados-presenciales"}/`;
 }

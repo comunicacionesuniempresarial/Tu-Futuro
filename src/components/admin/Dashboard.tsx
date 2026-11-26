@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   BarChart,
   Bar,
@@ -19,37 +20,36 @@ interface Metrics {
 }
 
 export default function Dashboard() {
+  const router = useRouter();
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadMetrics() {
       setLoading(true);
       try {
-        const res = await fetch("/api/admin/metrics");
+        const res = await fetch("/api/admin/metrics", { signal: controller.signal });
         if (res.status === 401 || res.status === 403) {
-          window.location.assign("/admin/login");
+          router.replace("/admin/login");
           return;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setMetrics(data);
           setLoading(false);
         }
       } catch {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
     loadMetrics();
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
+    return () => controller.abort();
+  }, [reloadKey, router]);
 
   if (loading) {
     return (

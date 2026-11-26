@@ -6,7 +6,9 @@ import { useCallback, useState, type ReactNode, type MouseEvent, type PointerEve
 interface NeonButtonProps {
   children: ReactNode;
   href?: string;
+  prefetch?: boolean;
   onClick?: () => void;
+  onIntent?: () => void;
   className?: string;
   type?: "button" | "submit";
 }
@@ -20,7 +22,9 @@ interface NeonButtonProps {
 export default function NeonButton({
   children,
   href,
+  prefetch,
   onClick,
+  onIntent,
   className = "",
   type = "button",
 }: NeonButtonProps) {
@@ -52,7 +56,12 @@ export default function NeonButton({
     return (
       <Link
         href={href}
+        prefetch={prefetch}
         onClick={handleClick}
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse" || event.pointerType === "pen") onIntent?.();
+        }}
+        onFocus={onIntent}
         onPointerDown={handlePointerDown}
         onPointerUp={releasePressed}
         onPointerLeave={releasePressed}

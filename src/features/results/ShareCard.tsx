@@ -60,16 +60,16 @@ export function ShareCard({ data }: ShareCardProps) {
         </div>
         <div aria-hidden="true" className="share-card-shine pointer-events-none absolute inset-0 z-20" />
       </div>
-      <div className="mt-4 flex justify-center gap-3">
+      <div className="mx-auto mt-4 grid w-full max-w-sm grid-cols-2 gap-2 sm:gap-3">
       <button
         type="button"
         onClick={handleShare}
         disabled={status === "sharing"}
-        className="share-card-button card-glow inline-flex min-w-36 items-center justify-center gap-2 rounded-xl border border-[var(--color-neon-primary)]/70 bg-[linear-gradient(135deg,var(--color-neon-primary),var(--color-neon-secondary))] px-6 py-3 text-sm font-extrabold text-[var(--color-deep)] transition-[transform,box-shadow] duration-200 hover:scale-[1.03] disabled:cursor-wait disabled:opacity-60"
+        className="share-card-button card-glow inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-xl border border-[var(--color-neon-primary)]/70 bg-[linear-gradient(135deg,var(--color-neon-primary),var(--color-neon-secondary))] px-2 py-3 text-sm sm:px-6 font-extrabold text-[var(--color-deep)] transition-[transform,box-shadow] duration-200 hover:scale-[1.03] disabled:cursor-wait disabled:opacity-60"
       >
         {status === "sharing" ? "Preparando…" : "Compartir"}
       </button>
-      <button type="button" onClick={handleDownload} disabled={status === "sharing"} aria-label="Descargar carta como JPG" className="inline-flex min-w-36 items-center justify-center rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-3 text-sm font-bold text-[var(--color-text-primary)] transition hover:border-[var(--color-neon-primary)] hover:text-[var(--color-neon-primary)] disabled:opacity-60">Descargar</button>
+      <button type="button" onClick={handleDownload} disabled={status === "sharing"} aria-label="Descargar carta como JPG" className="inline-flex min-h-11 min-w-0 items-center justify-center rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-3 text-sm sm:px-6 font-bold text-[var(--color-text-primary)] transition hover:border-[var(--color-neon-primary)] hover:text-[var(--color-neon-primary)] disabled:opacity-60">Descargar</button>
       </div>
       <p className="mt-3 text-center text-xs text-[var(--color-text-secondary)]">
         En celular se abrirá el menú para elegir Instagram. En computador se descargará la imagen.

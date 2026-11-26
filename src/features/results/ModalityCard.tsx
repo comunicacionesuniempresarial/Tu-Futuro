@@ -19,15 +19,12 @@ export function ModalityCard({ modality }: ModalityCardProps) {
   return (
     <div
       data-theme="dark"
-      className="card-foil relative overflow-hidden rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)]/80 p-6 md:p-8 space-y-4 shadow-[0_0_30px_color-mix(in_srgb,var(--color-neon-primary)_10%,transparent)] transition-all duration-300 hover:border-[var(--color-neon-primary)]/40"
+      className="card-foil relative overflow-hidden rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)]/80 p-4 sm:p-6 space-y-3 shadow-[0_0_30px_color-mix(in_srgb,var(--color-neon-primary)_10%,transparent)] transition-all duration-300 hover:border-[var(--color-neon-primary)]/40"
     >
-      <div className="flex items-center justify-between">
-        <h3 className="font-display text-sm font-bold uppercase tracking-wider text-[var(--color-text-muted)] flex items-center gap-2">
-          <span className="material-symbols-outlined text-[var(--color-neon-primary)] text-lg">
-            {isPresencial ? "domain" : "laptop_chromebook"}
-          </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-sm font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
           Modalidad recomendada
-        </h3>
+        </h2>
         <span
           data-accent="neon"
           className="inline-flex items-center rounded-full border border-[var(--color-neon-primary)]/40 bg-[var(--color-neon-primary)]/10 px-3 py-1 text-xs font-bold text-[var(--color-neon-primary)] shadow-sm"

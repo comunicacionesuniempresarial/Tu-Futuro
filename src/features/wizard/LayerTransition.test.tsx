@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import LayerTransition from "./LayerTransition";
 
 describe("LayerTransition", () => {
@@ -21,35 +21,26 @@ describe("LayerTransition", () => {
     }));
   }
 
-  it("renders Stuttgart's motivational dialogue and primary action", () => {
+  it("renders Stuttgart's motivational dialogue inline", () => {
     mockMatchMedia(false);
-    render(<LayerTransition layer={2} onContinue={vi.fn()} />);
+    render(<LayerTransition layer={2} />);
 
-    expect(screen.getByText(/Stuttgart.*online/)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Stuttgart/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /Te estás luciendo/ })).toBeInTheDocument();
     expect(screen.getByText(/Sigamos avanzando/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "¡Estoy listo!" })).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("fires onContinue when the user is ready", () => {
+  it("marks the introduction animated when motion is allowed", () => {
     mockMatchMedia(false);
-    const onContinue = vi.fn();
-    render(<LayerTransition layer={1} onContinue={onContinue} />);
-
-    fireEvent.click(screen.getByRole("button", { name: "¡Estoy listo!" }));
-    expect(onContinue).toHaveBeenCalledTimes(1);
-  });
-
-  it("marks the transition animated when motion is allowed", () => {
-    mockMatchMedia(false);
-    const { container } = render(<LayerTransition layer={1} onContinue={vi.fn()} />);
+    const { container } = render(<LayerTransition layer={1} />);
     expect(container.querySelector("[data-layer-transition]")).toHaveAttribute("data-motion", "animated");
   });
 
   it("updates Stuttgart's dialogue when the layer changes", async () => {
     mockMatchMedia(false);
-    const { rerender } = render(<LayerTransition layer={2} onContinue={vi.fn()} />);
-    rerender(<LayerTransition layer={3} onContinue={vi.fn()} />);
+    const { rerender } = render(<LayerTransition layer={2} />);
+    rerender(<LayerTransition layer={3} />);
 
     expect(await screen.findByRole("heading", { name: "¡Ya casi!" })).toBeInTheDocument();
   });

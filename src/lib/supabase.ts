@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { ScoringPipelineResult } from "./scoring/pipeline";
 
 /**
  * Cliente Supabase con service_role (solo server, nunca exponer al cliente).
@@ -69,6 +70,15 @@ export interface LeadRow {
   requestId?: string;
 }
 
+export type LeadSummary = Pick<LeadRow,
+  "id" | "timestamp" | "nombre" | "email" | "celular" | "consentimiento" |
+  "arquetipo" | "modality" | "confidence" | "esPrueba" | "estado" |
+  "carrera_1" | "carrera_2" | "carrera_3" |
+  "compatibilidad_1" | "compatibilidad_2" | "compatibilidad_3"
+>;
+
+export type AdminLeadDetail = Omit<LeadRow, "aptitude_vec" | "values_vec" | "ranking" | "requestId">;
+
 /**
  * Lead listo para insertar/actualizar: SIN id, timestamp, estado, notas y
  * actualizado_en — la BD aplica sus defaults (estado 'nuevo', timestamp now()).
@@ -84,15 +94,17 @@ export type LeadRowInsert = Omit<
   | "actualizado_en"
   | "modality"
   | "confidence"
+  | "respuestas_raw"
   | "aptitude_vec"
   | "values_vec"
   | "ranking"
 > & {
   modality?: string | null;
   confidence?: string | null;
-  aptitude_vec?: string | null;
-  values_vec?: string | null;
-  ranking?: string | null;
+  respuestas_raw: Record<string, number>;
+  aptitude_vec: number[];
+  values_vec: number[];
+  ranking: { programId: string; compatibility: number }[];
 };
 
 /**
@@ -124,7 +136,7 @@ function toNumber(value: unknown): number {
   return Number(value) || 0;
 }
 
-function mapLeadRow(row: Record<string, unknown>): LeadRow {
+function mapLeadSummary(row: Record<string, unknown>): LeadSummary {
   return {
     id: Number(row.id),
     timestamp: toIso(row.timestamp),
@@ -132,10 +144,6 @@ function mapLeadRow(row: Record<string, unknown>): LeadRow {
     email: String(row.email ?? ""),
     celular: String(row.celular ?? ""),
     consentimiento: Boolean(row.consentimiento),
-    puntaje_intereses: toNumber(row.puntaje_intereses),
-    puntaje_personalidad: toNumber(row.puntaje_personalidad),
-    puntaje_habilidades: toNumber(row.puntaje_habilidades),
-    puntaje_motivacion: toNumber(row.puntaje_motivacion),
     arquetipo: String(row.arquetipo ?? ""),
     modality: row.modality ? String(row.modality) : null,
     confidence: row.confidence ? String(row.confidence) : null,
@@ -146,33 +154,36 @@ function mapLeadRow(row: Record<string, unknown>): LeadRow {
     compatibilidad_2: toNumber(row.compatibilidad_2),
     carrera_3: String(row.carrera_3 ?? ""),
     compatibilidad_3: toNumber(row.compatibilidad_3),
+    estado: String(row.estado ?? "") || "nuevo",
+  };
+}
+
+function mapLeadDetail(row: Record<string, unknown>): AdminLeadDetail {
+  return {
+    ...mapLeadSummary(row),
+    puntaje_intereses: toNumber(row.puntaje_intereses),
+    puntaje_personalidad: toNumber(row.puntaje_personalidad),
+    puntaje_habilidades: toNumber(row.puntaje_habilidades),
+    puntaje_motivacion: toNumber(row.puntaje_motivacion),
     respuestas_raw: stringifyJsonb(row.respuestas_raw) ?? "{}",
-    aptitude_vec: stringifyJsonb(row.aptitude_vec),
-    values_vec: stringifyJsonb(row.values_vec),
-    ranking: stringifyJsonb(row.ranking),
     riasec_r: toNumber(row.riasec_r),
     riasec_i: toNumber(row.riasec_i),
     riasec_a: toNumber(row.riasec_a),
     riasec_s: toNumber(row.riasec_s),
     riasec_e: toNumber(row.riasec_e),
     riasec_c: toNumber(row.riasec_c),
-    estado: String(row.estado ?? "") || "nuevo",
     notas: String(row.notas ?? ""),
     actualizado_en: toIso(row.actualizado_en),
   };
 }
 
-const LEAD_COLUMNS = [
+const LEAD_SUMMARY_COLUMNS = [
   "id",
   "timestamp",
   "nombre",
   "email",
   "celular",
   "consentimiento",
-  "puntaje_intereses",
-  "puntaje_personalidad",
-  "puntaje_habilidades",
-  "puntaje_motivacion",
   "arquetipo",
   "modality",
   "confidence",
@@ -183,20 +194,25 @@ const LEAD_COLUMNS = [
   "compatibilidad_2",
   "carrera_3",
   "compatibilidad_3",
+  "estado",
+].join(",");
+
+const LEAD_DETAIL_COLUMNS = [
+  LEAD_SUMMARY_COLUMNS,
+  "puntaje_intereses",
+  "puntaje_personalidad",
+  "puntaje_habilidades",
+  "puntaje_motivacion",
   "respuestas_raw",
-  "aptitude_vec",
-  "values_vec",
-  "ranking",
   "riasec_r",
   "riasec_i",
   "riasec_a",
   "riasec_s",
   "riasec_e",
   "riasec_c",
-  "estado",
   "notas",
   "actualizado_en",
-].join(", ");
+].join(",");
 
 export interface LeadFilters {
   search?: string;
@@ -208,16 +224,11 @@ export interface LeadFilters {
   esPrueba?: boolean;
   page?: number;
   pageSize?: number;
+  includeTotal?: boolean;
+  before?: Pick<LeadRow, "timestamp" | "id">;
 }
 
-/**
- * Persiste un lead con dedupe por email: si el email ya existe, se actualizan
- * solo los campos del payload (nunca estado/notas del admin). Devuelve el id
- * únicamente cuando el lead fue INSERTADO (el route lo usa para responder 201).
- */
-export async function upsertLead(
-  lead: LeadRowInsert
-): Promise<{ ok: boolean; id?: number }> {
+export async function recordLeadAttempt(lead: LeadRowInsert, result: ScoringPipelineResult): Promise<boolean> {
   const supabase = getSupabase();
   const row: Record<string, unknown> = {
     nombre: lead.nombre,
@@ -251,48 +262,12 @@ export async function upsertLead(
   if (lead.values_vec !== undefined) row.values_vec = lead.values_vec;
   if (lead.ranking !== undefined) row.ranking = lead.ranking;
 
-  const { data: existing, error: selectError } = await supabase
-    .from("leads")
-    .select("id")
-    .eq("email", row.email)
-    .maybeSingle();
-  if (selectError) return { ok: false };
-
-  if (existing) {
-    const { error } = await supabase
-      .from("leads")
-      .update(row)
-      .eq("id", existing.id);
-    if (error) return { ok: false };
-    return { ok: true };
-  }
-
-  const { data: inserted, error: insertError } = await supabase
-    .from("leads")
-    .insert(row)
-    .select("id")
-    .maybeSingle();
-  if (!insertError && inserted) {
-    return { ok: true, id: Number(inserted.id) };
-  }
-
-  // Carrera contra el UNIQUE de email (dos POST simultáneos): degradar a update.
-  if (insertError?.code === "23505") {
-    const { data: raced } = await supabase
-      .from("leads")
-      .select("id")
-      .eq("email", row.email)
-      .maybeSingle();
-    if (raced) {
-      const { error } = await supabase
-        .from("leads")
-        .update(row)
-        .eq("id", raced.id);
-      if (!error) return { ok: true };
-    }
-  }
-
-  return { ok: false };
+  const { error } = await supabase.rpc("record_lead_attempt", {
+    contact: row,
+    result_data: result,
+  });
+  if (error) console.error("[record_lead_attempt] database error", { code: error.code });
+  return !error;
 }
 
 /**
@@ -301,7 +276,7 @@ export async function upsertLead(
  */
 export async function getLeads(
   filters: LeadFilters = {}
-): Promise<{ leads: LeadRow[]; total: number }> {
+): Promise<{ leads: LeadSummary[]; total: number }> {
   const supabase = getSupabase();
   const {
     search,
@@ -313,38 +288,52 @@ export async function getLeads(
     esPrueba,
     page = 1,
     pageSize = 20,
+    includeTotal = true,
+    before,
   } = filters;
 
   // Nota: postgrest-js v1 (bundled con supabase-js 2.112+) ya no acepta
   // select(columns, { count, head }): el count se pide vía Prefer: count=exact
   // y llega en Content-Range (cuenta TODOS los filtrados, antes del range).
-  let query = supabase
-    .from("leads")
-    .select(LEAD_COLUMNS)
-    .setHeader("Prefer", "count=exact");
+  let query = supabase.from("leads").select(LEAD_SUMMARY_COLUMNS);
+  if (includeTotal) query = query.setHeader("Prefer", "count=exact");
 
   if (search?.trim()) {
-    const term = escapeLike(search.trim());
-    query = query.or(`nombre.ilike.%${term}%,email.ilike.%${term}%`);
+    const term = escapeLike(search.trim()).replace(/[\\"]/g, "\\$&");
+    query = query.or(`nombre.ilike."%${term}%",email.ilike."%${term}%"`);
   }
   if (archetype) query = query.eq("arquetipo", archetype);
   if (estado) query = query.eq("estado", estado);
   if (modality) query = query.eq("modality", modality);
   if (typeof esPrueba === "boolean") query = query.eq("es_prueba", esPrueba);
-  if (dateFrom) query = query.gte("timestamp", `${dateFrom}T00:00:00.000`);
-  if (dateTo) query = query.lte("timestamp", `${dateTo}T23:59:59.999`);
+  if (dateFrom) query = query.gte("timestamp", `${dateFrom}T00:00:00-05:00`);
+  if (dateTo) query = query.lte("timestamp", `${dateTo}T23:59:59.999999-05:00`);
+  if (before) {
+    query = query.or(`timestamp.lt."${before.timestamp}",and(timestamp.eq."${before.timestamp}",id.lt.${before.id})`);
+  }
 
   const start = (page - 1) * pageSize;
   const { data, count, error } = await query
     .order("timestamp", { ascending: false })
+    .order("id", { ascending: false })
     .range(start, start + pageSize - 1);
   if (error) throw error;
 
   const rows = (data ?? []) as unknown as Record<string, unknown>[];
   return {
-    leads: rows.map(mapLeadRow),
+    leads: rows.map(mapLeadSummary),
     total: count ?? 0,
   };
+}
+
+export async function getLeadDetail(id: number): Promise<AdminLeadDetail | null> {
+  const { data, error } = await getSupabase()
+    .from("leads")
+    .select(LEAD_DETAIL_COLUMNS)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? mapLeadDetail(data as unknown as Record<string, unknown>) : null;
 }
 
 /**
@@ -353,14 +342,15 @@ export async function getLeads(
 export async function updateLead(
   id: number,
   patch: { estado?: string; notas?: string }
-): Promise<{ ok: boolean }> {
+): Promise<{ ok: boolean; updated: boolean }> {
   const supabase = getSupabase();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("leads")
     .update({ ...patch, actualizado_en: new Date().toISOString() })
-    .eq("id", id);
-  if (error) return { ok: false };
-  return { ok: true };
+    .eq("id", id)
+    .select("id");
+  if (error) return { ok: false, updated: false };
+  return { ok: true, updated: (data ?? []).length > 0 };
 }
 
 /**
@@ -387,6 +377,17 @@ export interface AdminMetrics {
 }
 
 export type AdminRole = "super_admin" | "advisor";
+
+export async function getActiveAdminRole(id: string): Promise<AdminRole | null> {
+  const { data, error } = await getSupabase()
+    .from("admin_users")
+    .select("role")
+    .eq("id", id)
+    .eq("activo", true)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.role === "super_admin" || data?.role === "advisor" ? data.role : null;
+}
 
 export interface AdminUserRow {
   id: string;
@@ -448,11 +449,15 @@ export async function deleteAdminUser(id: string) {
 }
 
 /**
- * Métricas con counts server-side. Incluye leads de prueba (es_prueba) igual
- * que el comportamiento anterior de la hoja.
+ * Métricas de contactos reales. Los registros de prueba quedan fuera.
  */
 export async function getMetrics(): Promise<AdminMetrics> {
   const supabase = getSupabase();
+  const { data, error } = await supabase.rpc("admin_lead_metrics");
+  if (!error) return data as AdminMetrics;
+  if (error.code !== "PGRST202" && error.code !== "42883") throw error;
+
+  // Compatibilidad mientras el proyecto aplica la migración de métricas.
   const now = new Date();
   const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const monthAgo = new Date(
@@ -466,17 +471,20 @@ export async function getMetrics(): Promise<AdminMetrics> {
     .from("leads")
     .select("id")
     .setHeader("Prefer", "count=exact")
+    .eq("es_prueba", false)
     .limit(0);
   const weekQuery = supabase
     .from("leads")
     .select("id")
     .setHeader("Prefer", "count=exact")
+    .eq("es_prueba", false)
     .limit(0)
     .gte("timestamp", weekAgo);
   const monthQuery = supabase
     .from("leads")
     .select("id")
     .setHeader("Prefer", "count=exact")
+    .eq("es_prueba", false)
     .limit(0)
     .gte("timestamp", monthAgo);
 
@@ -489,38 +497,36 @@ export async function getMetrics(): Promise<AdminMetrics> {
     throw totalRes.error ?? weekRes.error ?? monthRes.error;
   }
 
-  // Daily: trae hasta 100k timestamps de los últimos 30 días. Sin este límite
-    // PostgREST corta en 1000 filas y los counts diarios quedan incompletos.
-    const { data, error } = await supabase
-      .from("leads")
-      .select("timestamp")
-      .gte("timestamp", monthAgo)
-      .limit(100000);
-  if (error) throw error;
-
-  const timestamps = (data ?? []) as unknown as {
-    timestamp: string | Date | null;
-  }[];
-
-  // Counts diarios de los últimos 30 días por día colombiano (UTC-5), igual
-  // que el approach de la hoja: leads cerca de medianoche caen en el día local.
+  const formatDay = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" });
   const dailyMap: Record<string, number> = {};
   for (let i = 29; i >= 0; i--) {
     const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-    const key = d.toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
-    dailyMap[key] = 0;
+    dailyMap[formatDay.format(d)] = 0;
   }
 
-  timestamps.forEach((row) => {
-    const ts = row.timestamp ? new Date(row.timestamp) : null;
-    if (!ts || Number.isNaN(ts.getTime())) return;
-    const dateKey = ts.toLocaleDateString("en-CA", {
-      timeZone: "America/Bogota",
-    });
-    if (dailyMap[dateKey] !== undefined) {
-      dailyMap[dateKey]++;
+  const batchSize = 1000;
+  const [firstDay] = Object.keys(dailyMap);
+  let remaining = Infinity;
+  for (let offset = 0; offset < remaining;) {
+    let query = supabase
+      .from("leads")
+      .select("timestamp")
+      .eq("es_prueba", false)
+      .gte("timestamp", `${firstDay}T00:00:00-05:00`)
+      .lte("timestamp", now.toISOString())
+      .order("timestamp")
+      .order("id");
+    if (offset === 0) query = query.setHeader("Prefer", "count=exact");
+    const { data: rows, count: rowCount, error: rowsError } = await query.range(offset, offset + batchSize - 1);
+    if (rowsError) throw rowsError;
+    if (!rows?.length) break;
+    if (rowCount !== null) remaining = rowCount;
+    for (const row of rows) {
+      const day = formatDay.format(new Date(row.timestamp));
+      if (dailyMap[day] !== undefined) dailyMap[day]++;
     }
-  });
+    offset += rows.length;
+  }
 
   return {
     total: totalRes.count ?? 0,

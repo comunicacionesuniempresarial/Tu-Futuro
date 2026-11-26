@@ -12,7 +12,7 @@ import { QUESTION_BANK } from "../questions/question-bank";
 import { runScoringPipeline } from "../scoring/pipeline";
 import { PROGRAM_PROFILES } from "../scoring/programs-matrix";
 import { ARCHETYPES } from "../scoring/archetypes";
-import type { RIASECDimension, RIASECProfile } from "../scoring/types";
+import type { RIASECDimension } from "../scoring/types";
 
 // ═══════════════════════════════════════════════════════════
 // Structural integrity
@@ -122,14 +122,14 @@ describe("QUESTION_BANK — Layer 2 aptitude weights", () => {
     }
   });
 
-  it("no aptitudeWeights entry is all-zero (dead option)", () => {
-    for (const q of layer2) {
-      for (let i = 0; i < q.aptitudeWeights!.length; i++) {
-        const weights = q.aptitudeWeights![i];
-        const sum = weights.reduce((a, b) => a + b, 0);
-        expect(sum).toBeGreaterThan(0);
-      }
-    }
+  it("keeps the no-involvement answer in Q16 neutral", () => {
+    const neutralOptions = layer2.flatMap((question) =>
+      question.aptitudeWeights!.flatMap((weights, index) =>
+        weights.every((weight) => weight === 0) ? [`${question.id}:${index}`] : []
+      )
+    );
+
+    expect(neutralOptions).toEqual(["Q16:1"]);
   });
 });
 
@@ -242,9 +242,12 @@ describe("scoring pipeline — determinism with GUIDE questions", () => {
 
   const SOCIAL_ANSWERS = pickBestForDim("S", SOCIAL_L2, SOCIAL_L3);
 
-  it("same inputs always produce the same output", () => {
-    const r1 = runScoringPipeline(ENGINEER_ANSWERS);
-    const r2 = runScoringPipeline(ENGINEER_ANSWERS);
+  it.each([
+    { label: "engineering", answers: ENGINEER_ANSWERS },
+    { label: "social", answers: SOCIAL_ANSWERS },
+  ])("is deterministic for a $label profile", ({ answers }) => {
+    const r1 = runScoringPipeline(answers);
+    const r2 = runScoringPipeline(answers);
     expect(r1.riasecProfile).toEqual(r2.riasecProfile);
     expect(r1.aptitudeVec).toEqual(r2.aptitudeVec);
     expect(r1.valuesVec).toEqual(r2.valuesVec);

@@ -1,23 +1,14 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { getAdminRole } from "@/lib/admin-rbac";
 import { getMetrics } from "@/lib/supabase";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
 export async function GET() {
-  // Check admin authentication
-  const session = await auth();
-  if (!session?.user) {
+  if (!await getAdminRole()) {
     return NextResponse.json(
       { error: "No autenticado" },
       { status: 401, headers: NO_STORE }
-    );
-  }
-
-  if (!["super_admin", "advisor"].includes((session.user as { role?: string }).role ?? "")) {
-    return NextResponse.json(
-      { error: "No autorizado" },
-      { status: 403, headers: NO_STORE }
     );
   }
 

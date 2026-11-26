@@ -21,6 +21,10 @@ const ANALYTICAL_PROFILE = { Q13: 0, Q14: 0, Q15: 1, Q16: 1, Q17: 1 };
 const SOCIAL_PROFILE = { Q13: 0, Q14: 1, Q15: 0, Q16: 0, Q17: 0 };
 
 describe("aptitude vector — direction regression", () => {
+  it("does not infer an aptitude from staying out of a dispute", () => {
+    expect(runScoringPipeline({ Q16: 1 }).aptitudeVec).toEqual([0, 0, 0, 0]);
+  });
+
   it("analytical picks score logical highest", () => {
     const { aptitudeVec: vec } = runScoringPipeline(ANALYTICAL);
     expect(vec[0]).toBe(1.0);

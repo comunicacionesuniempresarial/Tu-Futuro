@@ -1,41 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/lib/auth";
-import { deleteLead, getLeads, updateLead, type LeadRow } from "@/lib/supabase";
+import { getAdminRole } from "@/lib/admin-rbac";
+import { deleteLead, getLeadDetail, getLeads, updateLead } from "@/lib/supabase";
 import { LeadUpdateSchema } from "@/lib/schemas";
 import { isSameOrigin } from "@/lib/request-security";
 
 const NO_STORE = { "Cache-Control": "no-store" };
+const dateSchema = z.iso.date();
 
-/**
- * Shared admin auth guard for GET, PATCH and DELETE.
- * Returns a 401/403 response when unauthenticated or not admin, or null
- * when the request may proceed.
- */
-async function requireAdmin(): Promise<NextResponse | null> {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json(
-      { error: "No autenticado" },
-      { status: 401, headers: NO_STORE }
-    );
-  }
-
-  if (!["super_admin", "advisor"].includes((session.user as { role?: string }).role ?? "")) {
-    return NextResponse.json(
-      { error: "No autorizado" },
-      { status: 403, headers: NO_STORE }
-    );
-  }
-
-  return null;
+function unauthenticated() {
+  return NextResponse.json({ error: "No autenticado" }, { status: 401, headers: NO_STORE });
 }
 
 /** Acepta id numérico o string numérica (compat con clientes viejos). */
 const LeadIdSchema = z.union([
   z.int().positive(),
-  z.string().regex(/^\d+$/).transform(Number),
+  z.string().regex(/^\d+$/).transform(Number).pipe(z.int().positive()),
 ]);
+
+const CursorSchema = z.object({
+  timestamp: z.iso.datetime({ offset: true }),
+  id: LeadIdSchema,
+});
 
 function parseEsPrueba(raw: string | null): boolean | undefined {
   if (raw === "true") return true;
@@ -44,21 +30,34 @@ function parseEsPrueba(raw: string | null): boolean | undefined {
 }
 
 export async function GET(request: NextRequest) {
-  const denied = await requireAdmin();
-  if (denied) return denied;
+  const role = await getAdminRole();
+  if (!role) return unauthenticated();
 
   try {
     const { searchParams } = new URL(request.url);
+    const detailId = searchParams.get("id");
+    if (detailId !== null) {
+      const id = LeadIdSchema.safeParse(detailId);
+      if (!id.success) {
+        return NextResponse.json({ error: "ID de contacto inválido" }, { status: 400, headers: NO_STORE });
+      }
+      const lead = await getLeadDetail(id.data);
+      if (!lead) {
+        return NextResponse.json({ error: "Lead no encontrado" }, { status: 404, headers: NO_STORE });
+      }
+      return NextResponse.json({ lead, canDelete: role === "super_admin" }, { headers: NO_STORE });
+    }
 
     const search = searchParams.get("search") || "";
     const archetype = searchParams.get("archetype") || "";
     const dateFrom = searchParams.get("dateFrom") || "";
     const dateTo = searchParams.get("dateTo") || "";
     // Fechas en formato YYYY-MM-DD; inválidas → 400 (evita 500 de PostgREST)
-    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
-    if ((dateFrom && !dateRe.test(dateFrom)) || (dateTo && !dateRe.test(dateTo))) {
+    if ((dateFrom && !dateSchema.safeParse(dateFrom).success) ||
+        (dateTo && !dateSchema.safeParse(dateTo).success) ||
+        (dateFrom && dateTo && dateFrom > dateTo)) {
       return NextResponse.json(
-        { error: "Formato de fecha inválido. Usa YYYY-MM-DD." },
+        { error: "Selecciona un rango de fechas válido." },
         { status: 400, headers: NO_STORE }
       );
     }
@@ -66,7 +65,8 @@ export async function GET(request: NextRequest) {
     const modality = searchParams.get("modality") || "";
     const estado = searchParams.get("estado") || "";
     const esPrueba = parseEsPrueba(searchParams.get("esPrueba"));
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const parsedPage = Number(searchParams.get("page") ?? 1);
+    const page = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
 
     // pageSize: default 20, clamped to [1, 1000] (exports fetch pageSize=1000)
     const rawPageSize = searchParams.get("pageSize");
@@ -76,6 +76,16 @@ export async function GET(request: NextRequest) {
     const pageSize = Number.isFinite(parsedPageSize)
       ? Math.min(1000, Math.max(1, parsedPageSize))
       : 20;
+    const beforeTimestamp = searchParams.get("beforeTimestamp");
+    const beforeId = searchParams.get("beforeId");
+    let before: { timestamp: string; id: number } | undefined;
+    if (beforeTimestamp !== null || beforeId !== null) {
+      const cursor = CursorSchema.safeParse({ timestamp: beforeTimestamp, id: beforeId });
+      if (!cursor.success) {
+        return NextResponse.json({ error: "Posición inválida" }, { status: 400, headers: NO_STORE });
+      }
+      before = cursor.data;
+    }
 
     // Filtros reales server-side en Postgres
     const { leads, total } = await getLeads({
@@ -88,53 +98,17 @@ export async function GET(request: NextRequest) {
       esPrueba,
       page,
       pageSize,
+      before,
+      includeTotal: searchParams.get("includeTotal") !== "false",
     });
 
-    const leadsResponse = leads.map((l: LeadRow) => ({
-      id: l.id,
-      nombre: l.nombre,
-      email: l.email,
-      celular: l.celular,
-      arquetipo: l.arquetipo,
-      modality: l.modality,
-      confidence: l.confidence,
-      esPrueba: l.esPrueba,
-      compatibilidad_1: l.compatibilidad_1,
-      timestamp: l.timestamp,
-      consentimiento: l.consentimiento,
-      puntaje_intereses: l.puntaje_intereses,
-      puntaje_personalidad: l.puntaje_personalidad,
-      puntaje_habilidades: l.puntaje_habilidades,
-      puntaje_motivacion: l.puntaje_motivacion,
-      carrera_1: l.carrera_1,
-      carrera_2: l.carrera_2,
-      carrera_3: l.carrera_3,
-      compatibilidad_2: l.compatibilidad_2,
-      compatibilidad_3: l.compatibilidad_3,
-      respuestas_raw: l.respuestas_raw,
-      riasec_r: l.riasec_r,
-      riasec_i: l.riasec_i,
-      riasec_a: l.riasec_a,
-      riasec_s: l.riasec_s,
-      riasec_e: l.riasec_e,
-      riasec_c: l.riasec_c,
-      estado: l.estado,
-      notas: l.notas,
-      actualizado_en: l.actualizado_en,
-    }));
-
-    return NextResponse.json(
-      {
-        leads: leadsResponse,
-        total,
-        page,
-      },
-      { headers: NO_STORE }
-    );
+    return NextResponse.json({ leads, total, page }, { headers: NO_STORE });
   } catch (err) {
+    if (err && typeof err === "object" && "code" in err && err.code === "PGRST103") {
+      return NextResponse.json({ error: "Página fuera de rango" }, { status: 416, headers: NO_STORE });
+    }
     console.error("[api/admin/leads] GET falló", {
       error: err instanceof Error ? err.message : String(err),
-      url: request.url,
     });
     return NextResponse.json(
       { error: "Error al obtener leads" },
@@ -145,8 +119,7 @@ export async function GET(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   if (!isSameOrigin(request)) return NextResponse.json({ error: "Origen no permitido" }, { status: 403, headers: NO_STORE });
-  const denied = await requireAdmin();
-  if (denied) return denied;
+  if (!await getAdminRole()) return unauthenticated();
 
   try {
     let body: unknown;
@@ -167,12 +140,15 @@ export async function PATCH(request: NextRequest) {
     }
 
     const { id, estado, notas } = result.data;
-    const { ok } = await updateLead(id, { estado, notas });
+    const { ok, updated } = await updateLead(id, { estado, notas });
     if (!ok) {
       return NextResponse.json(
         { error: "Error al actualizar el lead" },
         { status: 500, headers: NO_STORE }
       );
+    }
+    if (!updated) {
+      return NextResponse.json({ error: "Lead no encontrado" }, { status: 404, headers: NO_STORE });
     }
 
     return NextResponse.json({ ok: true }, { headers: NO_STORE });
@@ -189,8 +165,11 @@ export async function PATCH(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   if (!isSameOrigin(request)) return NextResponse.json({ error: "Origen no permitido" }, { status: 403, headers: NO_STORE });
-  const denied = await requireAdmin();
-  if (denied) return denied;
+  const role = await getAdminRole();
+  if (!role) return unauthenticated();
+  if (role !== "super_admin") {
+    return NextResponse.json({ error: "Solo super administradores pueden eliminar contactos" }, { status: 403, headers: NO_STORE });
+  }
 
   try {
     let body: unknown;

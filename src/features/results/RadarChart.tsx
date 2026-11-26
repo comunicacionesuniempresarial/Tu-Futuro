@@ -58,7 +58,13 @@ export function RadarChart({
   const dominant = [...RADAR_AXIS_ORDER].sort(
     (a, b) => profile[b] - profile[a]
   )[0];
-  const [activeDimension, setActiveDimension] = useState<keyof RIASECProfile | null>(null);
+  const [selectedDimension, setSelectedDimension] = useState<keyof RIASECProfile | null>(null);
+  const [previewDimension, setPreviewDimension] = useState<keyof RIASECProfile | null>(null);
+  const activeDimension = previewDimension ?? selectedDimension;
+  const toggleDimension = (dimension: keyof RIASECProfile) => {
+    setPreviewDimension(null);
+    setSelectedDimension((current) => current === dimension ? null : dimension);
+  };
   const points = useMemo(() => computeRadarPoints(visualProfile, 420, 420), [visualProfile]);
   const activeTone = activeDimension ? dimensionTone(profile[activeDimension]) : null;
   const comparisonValue = activeDimension && programProfile
@@ -80,17 +86,18 @@ export function RadarChart({
               <button
                 key={dimension}
                 type="button"
-                className={`radar-point absolute flex h-11 w-11 items-center justify-center rounded-full border text-[10px] font-black transition-all ${
+                className={`radar-point absolute flex h-7 w-7 items-center justify-center rounded-full border text-[10px] sm:h-11 sm:w-11 font-black transition-all ${
                   isActive
                     ? "z-30 border-white bg-[var(--color-neon-primary)] text-[var(--color-deep)] shadow-[0_0_24px_var(--color-neon-primary)]"
                     : "z-10 border-[var(--color-neon-secondary)] bg-[var(--color-deep)] text-[var(--color-neon-secondary)] hover:z-20 hover:shadow-[0_0_18px_var(--color-neon-secondary)]"
                 }`}
                 style={{ left: `${(point.x / 420) * 100}%`, top: `${(point.y / 420) * 100}%`, transform: "translate(-50%, -50%)" }}
-                onMouseEnter={() => setActiveDimension(dimension)}
-                onMouseLeave={() => setActiveDimension(null)}
-                onFocus={() => setActiveDimension(dimension)}
-                onBlur={() => setActiveDimension(null)}
-                onClick={() => setActiveDimension((current) => current === dimension ? null : dimension)}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === "mouse") setPreviewDimension(dimension);
+                }}
+                onPointerLeave={() => setPreviewDimension(null)}
+                onClick={() => toggleDimension(dimension)}
+                aria-pressed={selectedDimension === dimension}
                 aria-label={`${RADAR_DIMENSION_LABELS[dimension]}: ${dimensionTone(profile[dimension])}`}
               >
                 {dimension}
@@ -112,16 +119,19 @@ export function RadarChart({
       </div>
       <div className="mt-3 flex flex-wrap justify-center gap-2" aria-label="Dimensiones del perfil">
         {RADAR_AXIS_ORDER.map((dimension) => (
-          <span
+          <button
             key={dimension}
-            className={`radar-legend rounded-full border px-3 py-1 text-xs transition-all ${
+            type="button"
+            aria-pressed={selectedDimension === dimension}
+            onClick={() => toggleDimension(dimension)}
+            className={`radar-legend min-h-11 rounded-full border px-3 py-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-[var(--color-neon-primary)] ${
               dimension === dominant
                 ? "border-[var(--color-neon-primary)] bg-[var(--color-neon-primary)]/15 font-bold text-[var(--color-neon-primary)] shadow-[0_0_16px_color-mix(in_srgb,var(--color-neon-primary)_25%,transparent)]"
                 : "border-[var(--color-border)] bg-black/20 text-[var(--color-text-secondary)]"
             }`}
           >
             {dimension} · {RADAR_DIMENSION_LABELS[dimension]}
-          </span>
+          </button>
         ))}
       </div>
       <p className="mt-4 text-center text-sm text-[var(--color-text-secondary)]">

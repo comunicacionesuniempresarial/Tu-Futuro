@@ -5,7 +5,7 @@
  *   - RIASEC profile (normalized)
  *   - Aptitude vector (4 elements, normalized to [0, 1])
  *   - Values vector (4 elements, normalized to [0, 1])
- *   - Modality result (presencial/virtual + confidence + explanation)
+ *   - Modality of the best-ranked program, with a confidence level and explanation
  *   - Archetype (Jung-inspired, from RIASEC profile)
  *   - Ranked programs (sorted by overall score)
  *
@@ -31,38 +31,18 @@ import type {
   Archetype,
   ModalityResult,
   ScoringResult,
+  Question,
 } from "./types";
 import { RIASEC_DIMENSIONS } from "./types";
 import { QUESTION_BANK } from "../questions/question-bank";
 import { PROGRAM_PROFILES } from "./programs-matrix";
 import { normalizeProfile, rankPrograms } from "./riasec";
-import {
-  computeDerivedSignal,
-  recommendModality,
-} from "./modality";
+import { recommendRankedModality } from "./modality";
 import { determineArchetype } from "./archetypes";
 
-// ── Values dimension mapping ──
-// programs-matrix.ts declares values vector as [autonomy, risk-tolerance, flexibility, helping].
-// Each Layer 3 question contributes to one slot.
-//
-//   Q18 (autonomy likert)        → 0 (autonomy)
-//   Q19 (work-style single)       → 3 (helping — team/leaders/clients are people-oriented)
-//                                  Q19 opt 0 ("Solo") is one-hot only in flexibility (see helper)
-//   Q20 (risk-tolerance likert)   → 1 (risk-tolerance)
-//   Q21 (schedule binary)         → 2 (flexibility — "Flexibilidad total" is the flexibility signal)
-//   Q22 (orientation single)      → 3 (helping — "Ayudar a otros" maps directly; other options
-//                                            contribute their own one-hot encoding)
-//
-// Q19 and Q22 both feed the "helping" slot (Q19 in its team/leader/client options, Q22 only
-// when "Ayudar a otros" is selected). The "flexibility" slot is dominated by Q21 (schedule).
-const VALUES_DIMENSION_INDEX: Record<string, number> = {
-  autonomy: 0,
-  "risk-tolerance": 1,
-  schedule: 2,
-  "work-style": 3,
-  orientation: 3,
-};
+const interestQuestions = QUESTION_BANK.filter(({ layer }) => layer === 1);
+const aptitudeQuestions = QUESTION_BANK.filter(({ layer }) => layer === 2);
+const valuesQuestions = QUESTION_BANK.filter(({ layer }) => layer === 3);
 
 // ── Final output type ──
 
@@ -89,7 +69,7 @@ function computeRiasecProfile(
     R: 0, I: 0, A: 0, S: 0, E: 0, C: 0,
   };
 
-  for (const q of QUESTION_BANK.filter((q) => q.layer === 1)) {
+  for (const q of interestQuestions) {
     const answer = answers[q.id];
     if (answer === undefined || !q.riasecWeights) continue;
 
@@ -114,124 +94,29 @@ function computeRiasecProfile(
 }
 
 // ═══════════════════════════════════════════════════════════
-// Aptitude Vector (Layer 2)
+// Aptitude and values vectors
 // ═══════════════════════════════════════════════════════════
 
-function computeAptitudeVector(
-  answers: Record<string, number>
+function sumOptionWeights(
+  questions: Question[],
+  answers: Record<string, number>,
+  weightsKey: "aptitudeWeights" | "valuesWeights"
 ): number[] {
-  const vec = [0, 0, 0, 0];
-
-  for (const q of QUESTION_BANK.filter((q) => q.layer === 2)) {
-    const answer = answers[q.id];
-    if (answer === undefined || !q.aptitudeWeights) continue;
-
-    const weights = q.aptitudeWeights[answer];
+  const vector = [0, 0, 0, 0];
+  for (const question of questions) {
+    const weights = question[weightsKey]?.[answers[question.id]];
     if (!weights) continue;
-    for (let i = 0; i < vec.length; i++) {
-      vec[i] += weights[i] ?? 0;
+
+    for (let index = 0; index < vector.length; index++) {
+      vector[index] += weights[index] ?? 0;
     }
   }
-
-  // Divide by max so the highest slot becomes 1.0 (only direction matters for cosine)
-  const max = Math.max(...vec, 1);
-  for (let i = 0; i < vec.length; i++) {
-    vec[i] = vec[i] / max;
-  }
-
-  return vec;
+  return vector;
 }
 
-// ═══════════════════════════════════════════════════════════
-// Values Vector (Layer 3)
-// ═══════════════════════════════════════════════════════════
-
-/**
- * For single-choice questions where ONE option maps to a slot, encode the slot
- * as 1.0 if the user selected that option, else 0. We use one-hot at the
- * OPTION level, not the dimension level.
- *
- * Concretely:
- *   Q19 work-style: opt 0 "Solo"               → flexibility slot (1.0)
- *                                            else: helping slot (1.0)
- *   Q21 schedule:    opt 1 "Flexibilidad total" → flexibility slot (1.0)
- *                                            opt 0 "Horario fijo"         → 0 (presencial signal)
- *   Q22 orientation: opt 3 "Ayudar a otros"    → helping slot (1.0)
- *                                            other options → 0
- */
-function computeValuesVector(
-  answers: Record<string, number>,
-  riasecProfile: RIASECProfile
-): number[] {
-  const vec = [0, 0, 0, 0];
-
-  for (const q of QUESTION_BANK.filter((q) => q.layer === 3)) {
-    const answer = answers[q.id];
-    if (answer === undefined) continue;
-
-    // Guide-aligned questions can describe more than one lifestyle signal.
-    // Prefer their explicit option vectors over legacy question heuristics.
-    if (q.valuesWeights) {
-      const weights = q.valuesWeights[answer];
-      if (weights) {
-        for (let i = 0; i < vec.length; i++) vec[i] += weights[i] ?? 0;
-      }
-      continue;
-    }
-
-    if (q.type === "likert-5") {
-      // Q18 (autonomy), Q20 (risk-tolerance): direct likert linear mapping.
-      const idx = VALUES_DIMENSION_INDEX[q.dimension] ?? 0;
-      // answer range for likert-5 stored as 1-5 (QuestionCard uses index+1)
-      // normalize to [0,1] via (answer-1) / (options-1)
-      const numOptions = q.options?.length ?? 5;
-      vec[idx] += (answer - 1) / (numOptions - 1);
-    } else if (q.type === "binary") {
-      // Q21 schedule: opt 0 "Horario fijo" → 0 (no contribution to flexibility)
-      //               opt 1 "Flexibilidad total" → 1.0 in flexibility slot
-      if (q.dimension === "schedule" && answer === 1) {
-        const idx = VALUES_DIMENSION_INDEX["schedule"]; // 2 = flexibility
-        vec[idx] += 1.0;
-      }
-    } else {
-      // single-choice: use one-hot at the option level.
-      // Q19 work-style: opt 0 "Solo y concentrado" → flexibility (idx 2)
-      //                 opt 1/2/3 → helping (idx 3)
-      // Q22 orientation: opt 3 "Ayudar a otros" → helping (idx 3)
-      //                  other options → no contribution (-focus on this specific trait)
-      if (q.dimension === "work-style") {
-        if (answer === 0) {
-          // "Solo y concentrado" → flexibility signal
-          vec[2] += 1.0; // flexibility
-        } else {
-          // team/leaders/clients → helping signal
-          vec[3] += 1.0; // helping
-        }
-      } else if (q.dimension === "orientation") {
-        if (answer === 3) {
-          // "Ayudar a otros" → helping
-          vec[3] += 1.0;
-        }
-        // Other orientation options are about security/power/creativity/learning
-        // and don't strongly signal either autonomy/flexibility/helping/risk-tolerance.
-        // We intentionally leave them neutral so they don't noise up the values vector.
-      }
-    }
-  }
-
-  // Secondary derived signals from RIASEC (mirrors modality.ts approach):
-  // high A (artistic) → more autonomy-oriented
-  if (riasecProfile.A >= 0.7) {
-    vec[0] += 0.2; // autonomy bump
-  }
-
-  // Divide by max so the highest slot becomes 1.0
-  const max = Math.max(...vec, 1);
-  for (let i = 0; i < vec.length; i++) {
-    vec[i] = vec[i] / max;
-  }
-
-  return vec;
+function normalizeVector(vector: number[]): number[] {
+  const max = Math.max(...vector, 1);
+  return vector.map((weight) => weight / max);
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -243,39 +128,30 @@ function computeValuesVector(
  *
  * Pure — no side effects. Caller is responsible for persisting results.
  *
- * @param answers - Record of question ID → selected option index (or 1-based likert value)
+ * @param answers - Record of question ID → selected option index
  * @returns Complete scoring results ready to be rendered or persisted
  */
 export function runScoringPipeline(
   answers: Record<string, number>
 ): ScoringPipelineResult {
-  // ── Layer 1: RIASEC Profile ──
   const riasecProfile = computeRiasecProfile(answers);
-
-  // Modality is a derived recommendation from the three-layer test.
-  // There is no fourth question layer anymore.
-  const derivedSignal = computeDerivedSignal(answers, riasecProfile);
-  const modalityResult = recommendModality(
-    { presencial: 0, virtual: 0 },
-    derivedSignal
-  );
-
-  // ── Archetype ──
   const archetype = determineArchetype(riasecProfile);
+  const aptitudeVec = normalizeVector(
+    sumOptionWeights(aptitudeQuestions, answers, "aptitudeWeights")
+  );
+  const values = sumOptionWeights(valuesQuestions, answers, "valuesWeights");
+  if (riasecProfile.A >= 0.7) {
+    values[0] += 0.2; // Artistic interests contribute to the autonomy slot.
+  }
+  const valuesVec = normalizeVector(values);
 
-  // ── Layer 2: Aptitude vector ──
-  const aptitudeVec = computeAptitudeVector(answers);
-
-  // ── Layer 3: Values vector ──
-  const valuesVec = computeValuesVector(answers, riasecProfile);
-
-  // ── Rank programs ──
   const rankedResults = rankPrograms(
     riasecProfile,
     aptitudeVec,
     valuesVec,
     PROGRAM_PROFILES
   );
+  const modalityResult = recommendRankedModality(rankedResults);
 
   return {
     riasecProfile,

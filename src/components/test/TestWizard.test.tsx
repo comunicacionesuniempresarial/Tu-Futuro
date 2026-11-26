@@ -1,5 +1,4 @@
 import { render, screen, fireEvent } from "@testing-library/react";
-import { MotionGlobalConfig } from "motion/react";
 import DelegateTestWizard from "./TestWizard";
 import FeatureTestWizard from "@/features/wizard/TestWizard";
 import { useTestStore } from "@/stores/test-store";
@@ -7,7 +6,6 @@ import { QUESTION_BANK } from "@/lib/questions/question-bank";
 
 describe("components/test/TestWizard (delegate)", () => {
   beforeAll(() => {
-    MotionGlobalConfig.skipAnimations = true;
     vi.stubGlobal(
       "Audio",
       class {
@@ -51,7 +49,6 @@ describe("components/test/TestWizard (delegate)", () => {
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Entendido, empezar/ }));
-    fireEvent.click(screen.getByRole("button", { name: "¡Estoy listo!" }));
 
     expect(
       screen.getByText(QUESTION_BANK[0].text)

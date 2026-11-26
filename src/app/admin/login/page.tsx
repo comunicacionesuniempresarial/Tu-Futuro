@@ -95,8 +95,11 @@ export default function AdminLoginPage() {
         } else {
           setError("Correo o contraseña incorrectos");
         }
+      } else if (result?.ok) {
+        const callback = new URLSearchParams(window.location.search).get("callbackUrl") ?? "";
+        router.replace(/^\/admin(?:\/|\?|$)/.test(callback) ? callback : "/admin");
       } else {
-        router.push("/admin");
+        setError("No se pudo iniciar sesión");
       }
     } catch {
       setError("Error de conexión");

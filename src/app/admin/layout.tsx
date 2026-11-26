@@ -50,7 +50,7 @@ export default function AdminLayout({
     <SessionProvider>
       <div className="min-h-screen bg-gradient-to-br from-[#fffaf5] via-white to-[#eef7ff] font-body text-slate-900 flex">
         {/* Sidebar */}
-        <aside className="hidden md:flex w-64 bg-white border-r border-slate-200/70 flex-col">
+        <aside className="hidden md:flex w-64 shrink-0 bg-white border-r border-slate-200/70 flex-col">
           {/* Logo */}
           <div className="p-6 border-b border-slate-200/70">
             <Link href="/" className="flex items-center gap-3">
@@ -113,8 +113,8 @@ export default function AdminLayout({
         </aside>
 
         {/* Mobile header */}
-        <div className="flex-1 flex flex-col">
-          <header className="md:hidden flex items-center justify-between p-4 border-b border-slate-200/70 bg-white/95">
+        <div className="min-w-0 flex-1 flex flex-col">
+          <header className="md:hidden flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-200/70 bg-white/95">
             <Link href="/" className="flex items-center gap-1 sm:gap-2">
               <div className="w-8 h-8 bg-gradient-to-br from-[#22D3EE] to-[#E879F9] rounded-lg flex items-center justify-center font-bold text-xs text-white">
                 UF

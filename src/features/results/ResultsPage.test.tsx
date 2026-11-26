@@ -15,6 +15,11 @@ vi.mock("@/lib/share-card/generate", async (importOriginal) => {
 const resultsData: ResultsData = {
   riasecProfile: profile,
   archetype,
+  modalityResult: {
+    recommendation: "virtual",
+    confidence: "medium",
+    explanation: "La modalidad virtual encaja con las preferencias indicadas.",
+  },
   aptitudeVec: [0.7, 0.6, 0.5, 0.8],
   valuesVec: [0.6, 0.7, 0.5, 0.4],
   rankedResults: results,
@@ -64,6 +69,8 @@ describe("ResultsPage", () => {
     expect(screen.getByText("Tu Destino Revelado")).toBeInTheDocument();
     await waitFor(() => expect(confettiMock).toHaveBeenCalledTimes(1));
     expect(screen.getByText("Tu carta para compartir")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Modalidad recomendada" })).toBeInTheDocument();
+    expect(screen.getByText("Virtual")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /compartir/i })).toBeInTheDocument();
     expect(screen.queryByText("Descargar resultados")).not.toBeInTheDocument();
     expect(screen.queryByText("Compartir con un amigo")).not.toBeInTheDocument();
@@ -76,13 +83,13 @@ describe("ResultsPage", () => {
     expect(confettiMock).not.toHaveBeenCalled();
   });
 
-  it("keeps the share card in the story format", () => {
+  it("keeps the share card in the publication format", () => {
     stubMatchMedia(false);
     renderWithStoredResults();
 
     expect(document.querySelector("[data-layout]")).toHaveAttribute(
       "data-layout",
-      "stories"
+      "feed"
     );
 
     expect(screen.getByRole("button", { name: "Compartir" })).toBeInTheDocument();

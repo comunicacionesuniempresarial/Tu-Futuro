@@ -1,28 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LeadPayloadSchema } from "@/lib/schemas";
-import { upsertLead, type LeadRowInsert } from "@/lib/supabase";
+import { recordLeadAttempt } from "@/lib/supabase";
+import { bestProgramVariants, getProgramById } from "@/lib/programs";
+import { runScoringPipeline } from "@/lib/scoring/pipeline";
 import { clientIp, MAX_JSON_BODY_BYTES } from "@/lib/request-security";
 
-// Simple in-memory rate limiter
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
-const RATE_LIMIT_MAX = 30;
-const RATE_LIMIT_WINDOW = 60 * 1000; // 1 minute
+const configuredLimit = Number(process.env.LEADS_RATE_LIMIT_PER_MINUTE);
+const rateLimitMax = Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : 300;
+const rateLimitWindow = 60_000;
+let nextCleanup = 0;
 
-function checkRateLimit(ip: string): boolean {
+function retryAfter(ip: string): number {
   const now = Date.now();
+  if (now >= nextCleanup) {
+    for (const [key, entry] of rateLimitMap) {
+      if (entry.resetAt <= now) rateLimitMap.delete(key);
+    }
+    nextCleanup = now + rateLimitWindow;
+  }
+
   const record = rateLimitMap.get(ip);
-
-  if (!record || now > record.resetAt) {
-    rateLimitMap.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW });
-    return true;
+  if (!record || record.resetAt <= now) {
+    rateLimitMap.set(ip, { count: 1, resetAt: now + rateLimitWindow });
+    return 0;
   }
 
-  if (record.count >= RATE_LIMIT_MAX) {
-    return false;
-  }
-
+  if (record.count >= rateLimitMax) return Math.ceil((record.resetAt - now) / 1000);
   record.count++;
-  return true;
+  return 0;
 }
 
 export async function POST(request: NextRequest) {
@@ -31,10 +37,11 @@ export async function POST(request: NextRequest) {
   // El Map es por-instancia: en serverless multi-instancia es un límite blando.
   const ip = clientIp(request);
 
-  if (!checkRateLimit(ip)) {
+  const waitSeconds = retryAfter(ip);
+  if (waitSeconds) {
     return NextResponse.json(
       { error: "Demasiadas solicitudes. Intenta de nuevo en un minuto." },
-      { status: 429 }
+      { status: 429, headers: { "Retry-After": String(waitSeconds) } }
     );
   }
 
@@ -66,54 +73,58 @@ export async function POST(request: NextRequest) {
 
     const data = result.data;
 
-    // Build the insert row. Sin estado/notas/timestamp: la BD aplica sus
-    // defaults (estado 'nuevo', timestamp now()). El upsert por email solo
-    // actualiza estos campos, preservando estado/notas del admin.
-    const leadRow: LeadRowInsert = {
-      nombre: data.nombre,
+    const scoring = runScoringPipeline(data.respuestas);
+    const { riasecProfile } = scoring;
+    const toPercent = (score: number) => Math.round(score * 100);
+    const ranking = scoring.rankedResults.map(({ programId, overallScore }) => ({
+      programId,
+      compatibility: Math.round(overallScore),
+    }));
+    const top3 = bestProgramVariants(scoring.rankedResults).slice(0, 3).map((entry) => ({
+      carrera: getProgramById(entry.programId)?.name ?? "",
+      compatibilidad: Math.round(entry.overallScore),
+    }));
+
+    const saved = await recordLeadAttempt({
+      nombre: data.nombre.trim(),
       email: data.email,
       celular: data.celular,
       consentimiento: data.consentimiento,
-      puntaje_intereses: data.scores.intereses,
-      puntaje_personalidad: data.scores.personalidad,
-      puntaje_habilidades: data.scores.habilidades,
-      puntaje_motivacion: data.scores.motivacion,
-      arquetipo: data.arquetipo,
-      modality: data.modality,
-      confidence: data.confidence,
-      aptitude_vec: data.aptitudeVec ? JSON.stringify(data.aptitudeVec) : null,
-      values_vec: data.valuesVec ? JSON.stringify(data.valuesVec) : null,
-      ranking: data.ranking ? JSON.stringify(data.ranking) : null,
-      carrera_1: data.top3[0]?.carrera || "",
-      compatibilidad_1: data.top3[0]?.compatibilidad || 0,
-      carrera_2: data.top3[1]?.carrera || "",
-      compatibilidad_2: data.top3[1]?.compatibilidad || 0,
-      carrera_3: data.top3[2]?.carrera || "",
-      compatibilidad_3: data.top3[2]?.compatibilidad || 0,
-      respuestas_raw: JSON.stringify(data.respuestas),
-      riasec_r: data.riasecProfile.R,
-      riasec_i: data.riasecProfile.I,
-      riasec_a: data.riasecProfile.A,
-      riasec_s: data.riasecProfile.S,
-      riasec_e: data.riasecProfile.E,
-      riasec_c: data.riasecProfile.C,
+      puntaje_intereses: toPercent(riasecProfile.R),
+      puntaje_personalidad: toPercent(riasecProfile.I),
+      puntaje_habilidades: toPercent(riasecProfile.A),
+      puntaje_motivacion: toPercent(riasecProfile.S),
+      arquetipo: scoring.archetype.id,
+      modality: scoring.modalityResult.recommendation,
+      confidence: scoring.modalityResult.confidence,
+      aptitude_vec: scoring.aptitudeVec,
+      values_vec: scoring.valuesVec,
+      ranking,
+      carrera_1: top3[0]?.carrera ?? "",
+      compatibilidad_1: top3[0]?.compatibilidad ?? 0,
+      carrera_2: top3[1]?.carrera ?? "",
+      compatibilidad_2: top3[1]?.compatibilidad ?? 0,
+      carrera_3: top3[2]?.carrera ?? "",
+      compatibilidad_3: top3[2]?.compatibilidad ?? 0,
+      respuestas_raw: data.respuestas,
+      riasec_r: toPercent(riasecProfile.R),
+      riasec_i: toPercent(riasecProfile.I),
+      riasec_a: toPercent(riasecProfile.A),
+      riasec_s: toPercent(riasecProfile.S),
+      riasec_e: toPercent(riasecProfile.E),
+      riasec_c: toPercent(riasecProfile.C),
       requestId: data.requestId,
-      // esPrueba siempre false para leads del formulario público.
-      // Solo el admin puede marcar como prueba via PATCH.
-      esPrueba: false,
-    };
+      esPrueba: data.esPrueba,
+    }, scoring);
 
-    const { ok, id } = await upsertLead(leadRow);
-
-    if (!ok) {
+    if (!saved) {
       return NextResponse.json(
         { error: "Error al guardar el lead. Intenta de nuevo." },
         { status: 500 }
       );
     }
 
-    // 201 si se insertó (id presente), 200 si el email ya existía (upsert)
-    return NextResponse.json({ ok: true }, { status: id !== undefined ? 201 : 200 });
+    return NextResponse.json({ ok: true, result: { ...scoring, answers: data.respuestas } });
   } catch (err) {
     console.error("[api/leads] POST falló", {
       error: err instanceof Error ? err.message : String(err),

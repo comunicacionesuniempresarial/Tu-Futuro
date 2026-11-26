@@ -1,12 +1,14 @@
 import crypto from "crypto";
+import { promisify } from "node:util";
 import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { getAdminUserByEmail } from "@/lib/supabase";
 
 // Admin credentials from environment variables
 // Multiple admin users supported: ADMIN_EMAILS and ADMIN_PASSWORDS (comma-separated)
-const adminEmails = (process.env.ADMIN_EMAILS || "").split(",").filter(Boolean);
-const adminPasswords = (process.env.ADMIN_PASSWORDS || "").split(",").filter(Boolean);
+const adminEmails = (process.env.ADMIN_EMAILS || "").split(",").map((email) => email.trim().toLowerCase());
+const adminPasswords = (process.env.ADMIN_PASSWORDS || "").split(",");
+const scrypt = promisify(crypto.scrypt);
 
 // Brute-force protection: max 10 failed attempts per identifier per 15 minutes
 const MAX_ATTEMPTS = 10;
@@ -48,8 +50,8 @@ function secureEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
-function verifyStoredPassword(password: string, hash: string, salt: string): boolean {
-  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+async function verifyStoredPassword(password: string, hash: string, salt: string): Promise<boolean> {
+  const derived = (await scrypt(password, salt, 64) as Buffer).toString("hex");
   return secureEqual(derived, hash);
 }
 
@@ -70,9 +72,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       },
       async authorize(credentials) {
         const email = String(credentials?.email ?? "").trim().toLowerCase();
-        const password = credentials?.password as string;
+        const password = credentials?.password;
 
-        if (!email || !password) return null;
+        if (!email || typeof password !== "string" || !password || password.length > 200) return null;
 
         if (isThrottled(email)) {
           throw new ThrottledSigninError();
@@ -80,9 +82,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
         // Prefer the database-backed RBAC users. If the migration has not been
         // applied yet, keep the legacy env super-admin as a safe fallback.
-        try {
-          const storedUser = await getAdminUserByEmail(email);
-          if (storedUser?.activo && verifyStoredPassword(password, storedUser.password_hash, storedUser.password_salt)) {
+        const storedUser = await getAdminUserByEmail(email).catch(() => null);
+        if (storedUser) {
+          if (storedUser.activo && await verifyStoredPassword(password, storedUser.password_hash, storedUser.password_salt)) {
             failedAttempts.delete(email);
             return {
               id: storedUser.id,
@@ -91,13 +93,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
               role: storedUser.role,
             };
           }
-        } catch {
-          // The table may not exist during migration; use the legacy account.
+          recordFailure(email);
+          return null;
         }
 
         // Check against env-configured super-admin users
         const index = adminEmails.indexOf(email);
-        if (index !== -1 && secureEqual(password, adminPasswords[index] ?? "")) {
+        if (index !== -1 && adminPasswords[index] && secureEqual(password, adminPasswords[index])) {
           failedAttempts.delete(email);
           return {
             id: email,
@@ -125,12 +127,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
-        token.role = (user as { role?: string }).role || "super_admin";
+        token.role = (user as { role?: string }).role;
       }
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
+        if (token.sub) session.user.id = token.sub;
         (session.user as { role?: string }).role = token.role as string;
       }
       return session;

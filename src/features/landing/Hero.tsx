@@ -3,28 +3,23 @@
 import NeonButton from "@/features/shared/ui/NeonButton";
 import { useReducedMotion } from "@/features/shared/hooks/useReducedMotion";
 import { useRef, type PointerEvent } from "react";
-
-// El Duelo de Destinos: editorial dark, serif display, oro como protagonista.
-// Sin proof social, sin mecánicas: solo valor y un CTA impecable.
-
-const heroValueProps = [
-  {
-    title: "Sin respuestas correctas",
-    subtitle: "Elige lo que más se parece a ti y avanza a tu ritmo.",
-  },
-];
+import { useRouter } from "next/navigation";
 
 interface HeroProps {
   onStart?: () => void;
 }
 
-/**
- * Hero del Duelo: badge de apertura, titular serif, propuesta de valor
- * sobre mecánicas, CTA dorado y la carta legendaria flotante.
- */
 export default function Hero({ onStart }: HeroProps) {
   const reducedMotion = useReducedMotion();
+  const router = useRouter();
+  const prefetched = useRef(false);
   const cardStageRef = useRef<HTMLDivElement>(null);
+
+  const prefetchTest = () => {
+    if (prefetched.current) return;
+    prefetched.current = true;
+    router.prefetch("/test");
+  };
 
   const handleCardPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (reducedMotion || event.pointerType === "touch") return;
@@ -66,13 +61,8 @@ export default function Hero({ onStart }: HeroProps) {
         }}
       />
 
-      <div className="relative mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-12 px-4 pb-24 pt-16 sm:px-6 lg:grid-cols-[1.15fr_0.85fr] lg:pt-24">
-        <div className="space-y-6">
-          {/* Badge de apertura del duelo */}
-          <span className="uppercase tracking-widest text-xs font-bold text-[var(--color-neon-secondary)]">
-            ✦ EL COMIENZO DE LA AVENTURA
-          </span>
-
+      <div className="relative mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-6 px-4 pb-10 pt-4 sm:px-6 sm:pb-16 sm:pt-12 lg:grid-cols-[1.15fr_0.85fr] lg:gap-x-12 lg:gap-y-8 lg:pt-20">
+        <div className="min-w-0 space-y-4 sm:space-y-6">
           {/* Titular serif — la marquesina del Duelo */}
           <h1
             id="hero-heading"
@@ -84,42 +74,18 @@ export default function Hero({ onStart }: HeroProps) {
             </span>
           </h1>
 
-          <p className="max-w-lg text-lg leading-relaxed text-[var(--color-text-secondary)] lg:text-xl">
-            Responde situaciones cercanas a tu vida y descubre qué tipo de
-            entorno, carrera y forma de aprender pueden encajar mejor contigo.
-            En pocos minutos tendrás una guía para tomar tu siguiente decisión.
+          <p className="max-w-lg text-base leading-relaxed text-[var(--color-text-secondary)] sm:text-lg lg:text-xl">
+            Descubre qué carreras encajan con tus intereses y cómo podrías aprender con el Modelo Dual.
           </p>
-
-          <p className="max-w-lg border-l-2 border-[var(--color-neon-primary)]/70 pl-4 text-sm leading-relaxed text-[var(--color-text-secondary)]">
-            Tus decisiones cotidianas revelan tu arquetipo oculto: una carta
-            simbólica para entender qué futuro puede encajar contigo. Como el
-            modelo dual une estudio y experiencia real en empresas, aquí no
-            solo descubres quién eres: también encuentras por dónde empezar.
-          </p>
-
-          {/* Propuesta de valor — "para qué es el duelo", no "cómo funciona" */}
-          <div className="mt-6 grid grid-cols-1 gap-4 max-w-sm">
-            {heroValueProps.map((vp, i) => (
-              <div
-                key={i}
-                className="group p-4 border border-[var(--color-border)]/40 rounded-xl bg-[var(--color-surface)]/50 transition-colors hover:border-[var(--color-neon-primary)]/50"
-              >
-                <h3 className="font-display font-bold text-sm tracking-wider text-[var(--color-neon-primary)] mb-1">
-                  {vp.title}
-                </h3>
-                <p className="text-xs text-[var(--color-text-secondary)]">
-                  {vp.subtitle}
-                </p>
-              </div>
-            ))}
-          </div>
 
           {/* CTA impecable del duelo */}
-          <div className="mt-10 flex flex-col sm:flex-row gap-4 items-center">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:pt-2">
             <NeonButton
               href="/test"
+              prefetch={false}
+              onIntent={prefetchTest}
               onClick={onStart}
-              className="card-glow card-foil border border-[var(--color-neon-secondary)] relative flex items-center justify-center rounded-xl px-10 py-4 font-display font-bold text-[var(--color-deep)] text-lg transition-all"
+              className="card-glow card-foil border border-[var(--color-neon-secondary)] relative flex min-h-12 items-center justify-center rounded-xl px-6 py-3 sm:px-10 sm:py-4 font-display font-bold text-[var(--color-deep)] text-lg transition-all"
             >
               Inicia el test
             </NeonButton>
@@ -132,7 +98,7 @@ export default function Hero({ onStart }: HeroProps) {
         </div>
 
         {/* Carta legendaria flotante — promesa del arquetipo que se revelará */}
-        <div className="mt-6 hidden justify-center lg:flex" aria-hidden="true">
+        <div className="flex min-w-0 justify-center py-2 lg:col-start-2 lg:row-span-2 lg:row-start-1" aria-hidden="true">
           <div
             ref={cardStageRef}
             className="hero-card-stage relative flex items-center justify-center"
@@ -141,7 +107,7 @@ export default function Hero({ onStart }: HeroProps) {
           >
             {/* Background card 1 */}
             <div
-              className="absolute -left-14 -top-4 w-60 aspect-[2/3] rounded-2xl border border-[var(--color-neon-primary)]/30 bg-[var(--color-surface)]/40 opacity-40 -rotate-6 magical-float overflow-hidden shadow-xl"
+              className="absolute -left-10 top-0 w-[clamp(6rem,33vw,11rem)] lg:-left-14 lg:-top-4 lg:w-60 aspect-[2/3] rounded-2xl border border-[var(--color-neon-primary)]/30 bg-[var(--color-surface)]/40 opacity-40 -rotate-6 magical-float overflow-hidden shadow-xl"
               style={{ animationDelay: "1s" }}
             >
               <img
@@ -153,7 +119,7 @@ export default function Hero({ onStart }: HeroProps) {
             </div>
             {/* Background card 2 */}
             <div
-              className="absolute -right-14 -top-2 w-60 aspect-[2/3] rounded-2xl border border-[var(--color-neon-primary)]/30 bg-[var(--color-surface)]/40 opacity-40 rotate-6 magical-float overflow-hidden shadow-xl"
+              className="absolute -right-10 top-0 w-[clamp(6rem,33vw,11rem)] lg:-right-14 lg:-top-2 lg:w-60 aspect-[2/3] rounded-2xl border border-[var(--color-neon-primary)]/30 bg-[var(--color-surface)]/40 opacity-40 rotate-6 magical-float overflow-hidden shadow-xl"
               style={{ animationDelay: "2s" }}
             >
               <img
@@ -165,12 +131,15 @@ export default function Hero({ onStart }: HeroProps) {
             </div>
             {/* Foreground main card */}
             <div className="hero-card-tilt relative z-10">
-              <div className="card-foil magical-float relative w-72 aspect-[2/3] rounded-2xl border border-[var(--color-neon-primary)]/60 bg-[var(--color-deep)] overflow-hidden shadow-[0_24px_60px_-12px_rgba(0,0,0,0.7)]">
+              <div className="card-foil magical-float relative aspect-[2/3] w-[clamp(9.5rem,46vw,14rem)] lg:w-72 rounded-2xl border border-[var(--color-neon-primary)]/60 bg-[var(--color-deep)] overflow-hidden shadow-[0_24px_60px_-12px_rgba(0,0,0,0.7)]">
                 <div className="absolute inset-0">
                   <img
-                    src="/archetypes/visionarioheader.png"
+                    src="/archetypes/visionario-portada-320.webp"
+                    srcSet="/archetypes/visionario-portada-320.webp 320w, /archetypes/visionario-portada-576.webp 576w, /archetypes/visionario-portada-864.webp 864w"
+                    sizes="(min-width: 1024px) 288px, (min-width: 487px) 224px, (min-width: 331px) 46vw, 152px"
                     alt=""
-                    loading="eager"
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[var(--color-deep)] via-transparent to-transparent" />
@@ -181,8 +150,8 @@ export default function Hero({ onStart }: HeroProps) {
                 <div className="absolute top-3 right-3 text-[var(--color-neon-primary)] z-10">
                   ✦
                 </div>
-                <div className="absolute bottom-6 inset-x-6 flex flex-col items-center gap-2 text-center z-10">
-                  <div className="font-display text-2xl font-bold text-[var(--color-text-primary)] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
+                <div className="absolute bottom-4 inset-x-3 sm:bottom-6 sm:inset-x-6 flex flex-col items-center gap-2 text-center z-10">
+                  <div className="font-display text-lg font-bold sm:text-2xl text-[var(--color-text-primary)] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
                     ¡Tu destino te espera!
                   </div>
                   <div className="text-xs text-[var(--color-text-secondary)] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
@@ -192,6 +161,10 @@ export default function Hero({ onStart }: HeroProps) {
               </div>
             </div>
           </div>
+        </div>
+        <div className="max-w-lg space-y-2 border-l-2 border-[var(--color-neon-primary)]/70 pl-4 text-sm leading-relaxed text-[var(--color-text-secondary)]">
+          <p><strong className="text-[var(--color-text-primary)]">Sin respuestas correctas</strong>. Elige lo que más se parece a ti.</p>
+          <p>Tus respuestas revelan un arquetipo y las carreras más afines. El Modelo Dual combina estudio y experiencia en empresas.</p>
         </div>
       </div>
     </section>

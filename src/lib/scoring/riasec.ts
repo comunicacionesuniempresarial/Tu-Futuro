@@ -1,5 +1,5 @@
 /**
- * RIASEC Scoring Engine — core pure functions for the 4-layer scoring system.
+ * RIASEC Scoring Engine — core pure functions for the three-layer scoring system.
  *
  * Functions:
  *   - normalizeProfile: raw RIASEC scores → [0, 1] per dimension
@@ -107,14 +107,33 @@ export function computeFitBreakdown(
   aptitudeVec: number[],
   valuesVec: number[]
 ): FitBreakdown {
-  const riasecVec = Object.values(studentProfile);
-  const programRiasecVec = Object.values(program.riasec);
+  const fit = measureFit(Object.values(studentProfile), program, aptitudeVec, valuesVec);
+  return fitPercentages(fit);
+}
 
-  const personality = cosineSimilarity(riasecVec, programRiasecVec) * 100;
-  const technical = cosineSimilarity(aptitudeVec, program.aptitude) * 100;
-  const lifestyle = cosineSimilarity(valuesVec, program.values) * 100;
+function measureFit(
+  riasecVec: number[],
+  program: ProgramProfile,
+  aptitudeVec: number[],
+  valuesVec: number[]
+): FitBreakdown {
+  return {
+    personality: cosineSimilarity(riasecVec, Object.values(program.riasec)),
+    technical: cosineSimilarity(aptitudeVec, program.aptitude),
+    lifestyle: cosineSimilarity(valuesVec, program.values),
+  };
+}
 
-  return { personality, technical, lifestyle };
+function fitPercentages(fit: FitBreakdown): FitBreakdown {
+  return {
+    personality: fit.personality * 100,
+    technical: fit.technical * 100,
+    lifestyle: fit.lifestyle * 100,
+  };
+}
+
+function overallPercentage(fit: FitBreakdown): number {
+  return (0.4 * fit.personality + 0.3 * fit.technical + 0.3 * fit.lifestyle) * 100;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -136,14 +155,8 @@ export function computeOverallScore(
   aptitudeVec: number[],
   valuesVec: number[]
 ): number {
-  const riasecVec = Object.values(studentProfile);
-  const programRiasecVec = Object.values(program.riasec);
-
-  const riasecSim = cosineSimilarity(riasecVec, programRiasecVec);
-  const aptSim = cosineSimilarity(aptitudeVec, program.aptitude);
-  const valSim = cosineSimilarity(valuesVec, program.values);
-
-  return (0.4 * riasecSim + 0.3 * aptSim + 0.3 * valSim) * 100;
+  const fit = measureFit(Object.values(studentProfile), program, aptitudeVec, valuesVec);
+  return overallPercentage(fit);
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -165,25 +178,13 @@ export function rankPrograms(
   valuesVec: number[],
   programs: ProgramProfile[]
 ): ScoringResult[] {
-  const results: ScoringResult[] = programs.map((program) => {
-    const overallScore = computeOverallScore(
-      studentProfile,
-      program,
-      aptitudeVec,
-      valuesVec
-    );
-
-    const fitBreakdown = computeFitBreakdown(
-      studentProfile,
-      program,
-      aptitudeVec,
-      valuesVec
-    );
-
+  const riasecVec = Object.values(studentProfile);
+  const results = programs.map((program) => {
+    const fit = measureFit(riasecVec, program, aptitudeVec, valuesVec);
     return {
       programId: program.id,
-      overallScore,
-      fitBreakdown,
+      overallScore: overallPercentage(fit),
+      fitBreakdown: fitPercentages(fit),
     };
   });
 

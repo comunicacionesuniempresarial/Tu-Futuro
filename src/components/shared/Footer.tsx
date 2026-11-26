@@ -23,8 +23,8 @@ export function Footer({ disclaimer }: FooterProps) {
           <Link href="/" className="transition-colors hover:text-[var(--color-neon-primary)]">Inicio</Link>
           <Link href="/privacidad" className="transition-colors hover:text-[var(--color-neon-primary)]">Privacidad y datos</Link>
           <Link href="/terminos" className="transition-colors hover:text-[var(--color-neon-primary)]">Términos de uso</Link>
-          <Link href="/admin/login" className="transition-colors hover:text-[var(--color-neon-primary)]">Acceso de admisiones</Link>
-          <Link href="/test" className="transition-colors hover:text-[var(--color-neon-primary)]">Inicia el test</Link>
+          <Link href="/admin/login" prefetch={false} className="transition-colors hover:text-[var(--color-neon-primary)]">Acceso de admisiones</Link>
+          <Link href="/test" prefetch={false} className="transition-colors hover:text-[var(--color-neon-primary)]">Inicia el test</Link>
           <a href="https://uniempresarial.edu.co/pregrados-presenciales/" target="_blank" rel="noreferrer" className="transition-colors hover:text-[var(--color-neon-primary)]">Programas Uniempresarial</a>
         </nav>
         <p className="text-xs text-slate-500">&copy; 2026 TuFuturoDual · Una experiencia de Uniempresarial</p>
