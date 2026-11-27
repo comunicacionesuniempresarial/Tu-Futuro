@@ -3,33 +3,7 @@ import TestWizard from "./TestWizard";
 import { useTestStore } from "@/stores/test-store";
 import { QUESTION_BANK } from "@/lib/questions/question-bank";
 
-const { mockRunScoring } = vi.hoisted(() => ({
-  mockRunScoring: vi.fn(),
-}));
-
-vi.mock("@/lib/scoring/pipeline", () => ({
-  runScoringPipeline: mockRunScoring,
-}));
-
-const pipelineResult = {
-  riasecProfile: { R: 0.2, I: 0.2, A: 0.2, S: 0.2, E: 0.2, C: 0.2 },
-  modalityResult: {
-    recommendation: "presencial" as const,
-    confidence: "medium" as const,
-    explanation: "mock",
-  },
-  archetype: {
-    id: "realizador",
-    name: "Realizador",
-    emoji: "🚀",
-    description: "",
-    whyDualModel: "",
-    riasecProfile: { R: 0, I: 0, A: 0, S: 0, E: 0, C: 0 },
-  },
-  aptitudeVec: [0.25, 0.25, 0.25, 0.25],
-  valuesVec: [0.25, 0.25, 0.25, 0.25],
-  rankedResults: [],
-};
+import { getRegisteredResult } from "@/lib/registered-result";
 
 describe("TestWizard (features/wizard)", () => {
   const originalMatchMedia = window.matchMedia;
@@ -61,8 +35,6 @@ describe("TestWizard (features/wizard)", () => {
       dispatchEvent: vi.fn(),
     }));
     useTestStore.getState().resetTest();
-    mockRunScoring.mockReset();
-    mockRunScoring.mockReturnValue(pipelineResult);
     sessionStorage.clear();
   });
 
@@ -110,7 +82,6 @@ describe("TestWizard (features/wizard)", () => {
       screen.getByRole("heading", { name: /Descargo de Responsabilidad/ })
     ).toBeInTheDocument();
     expect(progressBar()).toHaveAttribute("aria-valuenow", "0");
-    expect(mockRunScoring).not.toHaveBeenCalled();
   });
 
   it("starts the test and shows Q1 with progress updated", () => {
@@ -122,10 +93,9 @@ describe("TestWizard (features/wizard)", () => {
       screen.getByText(QUESTION_BANK[0].text)
     ).toBeInTheDocument();
     expect(progressBar()).toHaveAttribute("aria-valuenow", "1");
-    expect(mockRunScoring).not.toHaveBeenCalled();
   });
 
-  it("transitions Q1 → Q2 and updates progress without scoring", async () => {
+  it("transitions Q1 → Q2 and updates progress", async () => {
     render(<TestWizard />);
     startTest();
 
@@ -135,7 +105,6 @@ describe("TestWizard (features/wizard)", () => {
       screen.getByText(QUESTION_BANK[1].text)
     ).toBeInTheDocument();
     expect(progressBar()).toHaveAttribute("aria-valuenow", "2");
-    expect(mockRunScoring).not.toHaveBeenCalled();
   });
 
   it("does not advance when the current question is unanswered", () => {
@@ -182,17 +151,15 @@ describe("TestWizard (features/wizard)", () => {
     expect(
       await screen.findByRole("heading", { name: "¡Te estás luciendo!" })
     ).toBeInTheDocument();
-    expect(mockRunScoring).not.toHaveBeenCalled();
 
 
     expect(
       await screen.findByText(QUESTION_BANK[5].text)
     ).toBeInTheDocument();
     expect(progressBar()).toHaveAttribute("aria-valuenow", "6");
-    expect(mockRunScoring).not.toHaveBeenCalled();
   }, 30000);
 
-  it("runs the scoring pipeline exactly once on the final step and persists results", async () => {
+  it("preserves all the answers for registration without local results", async () => {
     render(<TestWizard />);
     startTest();
 
@@ -209,13 +176,10 @@ describe("TestWizard (features/wizard)", () => {
     ).toBeInTheDocument();
     answerCurrent();
 
-    await waitFor(() => expect(mockRunScoring).toHaveBeenCalledTimes(1));
-    const persisted = sessionStorage.getItem("tufuturo-results");
-    expect(persisted).not.toBeNull();
-    expect(JSON.parse(persisted!)).toMatchObject({
-      riasecProfile: pipelineResult.riasecProfile,
-      archetype: { id: "realizador" },
-    });
+    await waitFor(() => expect(useTestStore.getState().isCompleted).toBe(true));
+    expect(Object.keys(useTestStore.getState().answers)).toHaveLength(15);
+    expect(getRegisteredResult()).toBeNull();
+    expect(sessionStorage.getItem("tufuturo-results")).toBeNull();
   }, 30000);
 
   it("keeps progress and question flow under reduced motion", () => {

@@ -3,9 +3,9 @@
  *
  * These tests exercise the FULL flow: answers → RIASEC profile →
  * aptitude/values vectors → modality → archetype → ranked programs.
- * They are the regression net for the TestWizard.runScoring plumbing
- * and would have caught the original bugs (mislabeled dimensionMap,
- * inconsistent normalization, computeFitBreakdown stub).
+ * They cover the engine used by the registration endpoint and
+ * catch regressions such as a mislabeled dimensionMap,
+ * inconsistent normalization, or a computeFitBreakdown stub.
  */
 
 import { describe, it, expect } from "vitest";

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
+import { getRegisteredResult, subscribeToRegisteredResult } from "@/lib/registered-result";
 
 const navLinks = [
   { href: "/test", label: "Inicia el test" },
@@ -13,19 +14,14 @@ const navLinks = [
 /** Persistent public navigation with a keyboard-accessible mobile menu. */
 export default function BrandHeader() {
   const pathname = usePathname();
-  const [hasResult, setHasResult] = useState(false);
+  const hasResult = Boolean(useSyncExternalStore(
+    subscribeToRegisteredResult, getRegisteredResult, () => null
+  ));
   const [menuPath, setMenuPath] = useState<string | null>(null);
   const menuOpen = menuPath !== null && menuPath === pathname;
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const menuNavRef = useRef<HTMLElement>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const syncResult = () => setHasResult(Boolean(window.sessionStorage.getItem("tufuturo-results")));
-    syncResult();
-    window.addEventListener("focus", syncResult);
-    return () => window.removeEventListener("focus", syncResult);
-  }, []);
 
   const closeMenu = useCallback(() => {
     setMenuPath(null);

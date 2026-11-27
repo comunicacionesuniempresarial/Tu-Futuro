@@ -1,19 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  ResultsPage,
-  type ResultsData,
-} from "@/features/results/ResultsPage";
-import { useTestStore } from "@/stores/test-store";
+import dynamic from "next/dynamic";
+import type { ResultsData } from "@/features/results/ResultsPage";
+import { getRegisteredResult, subscribeToRegisteredResult } from "@/lib/registered-result";
+import { isTestHydrated, subscribeToTestHydration, useTestStore } from "@/stores/test-store";
+import { reportJourneyEvent } from "@/lib/journey";
 
-function loadResults(): ResultsData | null {
-  if (typeof window === "undefined") return null;
+const ResultsPage = dynamic(() => import("@/features/results/ResultsPage").then((mod) => mod.ResultsPage), {
+  loading: () => <LoadingResults />,
+});
+
+function parseResults(stored: string): ResultsData | null {
   try {
-    const stored = sessionStorage.getItem("tufuturo-results");
-    return stored ? JSON.parse(stored) : null;
+    const data = JSON.parse(stored);
+    return data?.archetype && data.riasecProfile && Array.isArray(data.rankedResults) ? data : null;
   } catch {
     return null;
   }
@@ -34,9 +36,9 @@ function DuelCanvas({ children }: { children: React.ReactNode }) {
   );
 }
 
-function MissingResults() {
-  const router = useRouter();
-  const { resetTest } = useTestStore();
+function MissingResults({ isCompleted, esPrueba }: { isCompleted: boolean; esPrueba: boolean }) {
+  const testUrl = isCompleted ? "/test?step=form" : "/test";
+  const nextUrl = esPrueba ? `${testUrl}${isCompleted ? "&" : "?"}prueba=1` : testUrl;
   return (
     <DuelCanvas>
       <div className="text-center space-y-6 max-w-md relative z-10">
@@ -56,22 +58,20 @@ function MissingResults() {
           </svg>
         </div>
         <h1 className="font-display text-3xl font-bold text-[var(--color-text-primary)]">
-          No encontramos tus resultados
+          {isCompleted ? "Completa tu registro" : "Descubre tu perfil vocacional"}
         </h1>
         <p className="text-[var(--color-text-secondary)] leading-relaxed">
-          Cerraste la pestaña y perdimos el resultado de tu duelo. Invocalo de
-          nuevo.
+          {isCompleted
+            ? "Envía tus datos para acceder a tus resultados."
+            : "Responde las preguntas y regístrate para ver tus resultados."}
         </p>
         <div className="flex flex-col items-center gap-4">
-          <button
-            onClick={() => {
-              resetTest();
-              router.push("/test");
-            }}
+          <Link
+            href={nextUrl}
             className="card-glow inline-flex items-center gap-3 bg-[linear-gradient(135deg,var(--color-neon-primary),var(--color-neon-secondary))] text-[var(--color-deep)] font-bold text-lg px-8 py-4 rounded-2xl transition-all duration-300 hover:scale-105"
           >
-            Hacer el test de nuevo
-          </button>
+            {isCompleted ? "Ir al formulario" : "Ir al test"}
+          </Link>
           <Link
             href="/"
             className="text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-neon-primary)] transition-colors"
@@ -84,37 +84,25 @@ function MissingResults() {
   );
 }
 
+function LoadingResults() {
+  return (
+    <DuelCanvas>
+      <p role="status" className="text-[var(--color-text-secondary)]">Preparando tus resultados…</p>
+    </DuelCanvas>
+  );
+}
+
 export default function ResultadosPage() {
-  const [data, setData] = useState<ResultsData | null>(null);
-  // Zustand persist hidrata async desde localStorage; esperamos a que termine
-  // para decidir si existe un resultado sin provocar un render incorrecto.
-  const [hasHydrated, setHasHydrated] = useState(false);
-
+  const registeredResult = useSyncExternalStore(subscribeToRegisteredResult, getRegisteredResult, () => null);
+  const hasHydrated = useSyncExternalStore(subscribeToTestHydration, isTestHydrated, () => false);
+  const isCompleted = useTestStore((state) => state.isCompleted);
+  const esPrueba = useTestStore((state) => state.esPrueba);
+  const data = registeredResult ? parseResults(registeredResult) : null;
+  const hasResult = Boolean(data);
   useEffect(() => {
-    const unsub = useTestStore.persist.onFinishHydration(() => setHasHydrated(true));
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- hidratación del store Zustand persist
-    if (useTestStore.persist.hasHydrated()) setHasHydrated(true);
-    return () => unsub();
-  }, []);
+    if (hasResult && !esPrueba) reportJourneyEvent("results_view");
+  }, [hasResult, esPrueba]);
 
-  // Lee sessionStorage tras la hidratación, no en el initializer del estado:
-  // leerlo durante el primer render del cliente genera hydration mismatch
-  // (el server renderiza "Cargando..." y el cliente el resultado completo).
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- lectura post-hidratación para evitar hydration mismatch
-    setData(loadResults());
-  }, []);
-
-  if (!hasHydrated || !data) {
-    if (hasHydrated) return <MissingResults />;
-    return (
-      <DuelCanvas>
-        <div className="text-[var(--color-text-secondary)]">
-          Invocando tus resultados...
-        </div>
-      </DuelCanvas>
-    );
-  }
-
-  return <ResultsPage data={data} />;
+  if (!hasHydrated) return <LoadingResults />;
+  return data ? <ResultsPage data={data} /> : <MissingResults isCompleted={isCompleted} esPrueba={esPrueba} />;
 }

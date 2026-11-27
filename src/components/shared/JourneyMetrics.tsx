@@ -17,7 +17,6 @@ export function JourneyMetrics() {
 
   useEffect(() => {
     if (pathname === "/") reportJourneyEvent("landing");
-    if (pathname === "/resultados") reportJourneyEvent("results_view");
   }, [pathname]);
 
   return null;

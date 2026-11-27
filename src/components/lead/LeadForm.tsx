@@ -2,8 +2,10 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import AnimatedPlaceholder from "@/features/shared/ui/AnimatedPlaceholder";
 import { reportJourneyEvent } from "@/lib/journey";
+import { saveRegisteredResult } from "@/lib/registered-result";
 
 interface LeadFormProps {
   respuestas: Record<string, number>;
@@ -11,6 +13,7 @@ interface LeadFormProps {
 }
 
 export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps) {
+  const router = useRouter();
   const pendingSubmit = useRef(false);
   const requestId = useRef<string | null>(null);
   const [formData, setFormData] = useState({
@@ -71,15 +74,11 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
         return;
       }
 
-      const { result } = await response.json();
-      if (result) {
-        try {
-          sessionStorage.setItem("tufuturo-results", JSON.stringify(result));
-        } catch {
-          // The original result is still available if storage rejects the update.
-        }
-      }
+      const { ok, result } = await response.json();
+      if (ok !== true || !result) throw new Error("Resultado no disponible");
+      saveRegisteredResult(result);
       setSubmitted(true);
+      router.replace(esPrueba ? "/resultados?prueba=1" : "/resultados");
     } catch {
       if (!esPrueba) reportJourneyEvent("lead_connection_error");
       setSubmitError("Error de conexión. Intenta de nuevo.");
@@ -105,10 +104,10 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
           ¡Gracias, {formData.nombre}!
         </h2>
         <p className="text-[var(--color-text-secondary)] text-lg leading-relaxed">
-          Recibimos tus datos. Puedes ver y descargar tu tarjeta de resultados en esta pestaña.
+          Recibimos tus datos. Abriendo tus resultados…
         </p>
         <Link
-          href="/resultados"
+          href={esPrueba ? "/resultados?prueba=1" : "/resultados"}
           className="inline-flex items-center gap-2 brand-gradient text-[var(--color-deep)] font-bold px-8 py-3.5 rounded-2xl transition-all duration-300 hover:scale-105 hover:shadow-2xl hover:shadow-[0_0_30px_color-mix(in_srgb,var(--color-neon-primary)_30%,transparent)]"
         >
           Ver mis resultados
@@ -259,7 +258,7 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
         disabled={isSubmitting}
         className="card-glow w-full py-4 rounded-xl font-bold brand-gradient text-[var(--color-deep)] text-lg transition-all duration-300 hover:scale-[1.02] hover:shadow-2xl active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        {isSubmitting ? "Enviando…" : "Enviar mis datos"}
+        {isSubmitting ? "Guardando tus datos…" : "Registrarme y ver mis resultados"}
       </button>
     </form>
   );

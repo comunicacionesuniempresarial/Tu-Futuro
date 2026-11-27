@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { RIASECProfile, ModalityResult } from "@/lib/scoring/types";
+import { clearRegisteredResult } from "@/lib/registered-result";
 
 // ── Layer boundaries (1-indexed question positions) ──
 // Three layers with five questions each: 1-5, 6-10, 11-15.
@@ -46,14 +46,8 @@ interface TestState {
   currentLayer: 1 | 2 | 3;
   // Answers keyed by question ID — all numeric (option index or 1-based likert)
   answers: Record<string, number>;
-  // Cached RIASEC profile after test completion
-  riasecProfile: RIASECProfile | null;
-  // Cached modality result after test completion
-  modalityResult: ModalityResult | null;
-  // Archetype ID after test completion
-  archetypeId: string | null;
-  // Whether test is completed
   isCompleted: boolean;
+  esPrueba: boolean;
   // Disclaimer accepted
   disclaimerAccepted: boolean;
 
@@ -62,10 +56,7 @@ interface TestState {
   nextStep: () => void;
   prevStep: () => void;
   setAnswer: (questionId: string, value: number) => void;
-  setRiasecProfile: (profile: RIASECProfile) => void;
-  setModalityResult: (result: ModalityResult) => void;
-  setArchetypeId: (id: string) => void;
-  completeTest: () => void;
+  completeTest: (esPrueba: boolean) => void;
   acceptDisclaimer: () => void;
   resetTest: () => void;
 }
@@ -96,10 +87,8 @@ export const useTestStore = create<TestState>()(
       step: 1,
       currentLayer: 1,
       answers: {},
-      riasecProfile: null,
-      modalityResult: null,
-      archetypeId: null,
       isCompleted: false,
+      esPrueba: false,
       disclaimerAccepted: false,
 
       setStep: (step) =>
@@ -121,29 +110,32 @@ export const useTestStore = create<TestState>()(
         }
       },
 
-      setAnswer: (questionId, value) =>
+      setAnswer: (questionId, value) => {
+        if (get().isCompleted) clearRegisteredResult();
         set((state) => ({
           answers: { ...state.answers, [questionId]: value },
-        })),
+          isCompleted: false,
+        }));
+      },
 
-      setRiasecProfile: (profile) => set({ riasecProfile: profile }),
-      setModalityResult: (result) => set({ modalityResult: result }),
-      setArchetypeId: (id) => set({ archetypeId: id }),
-      completeTest: () => set({ isCompleted: true }),
+      completeTest: (esPrueba) => {
+        clearRegisteredResult();
+        set({ isCompleted: true, esPrueba });
+      },
 
       acceptDisclaimer: () => set({ disclaimerAccepted: true }),
 
-      resetTest: () =>
+      resetTest: () => {
+        clearRegisteredResult();
         set({
           step: 1,
           currentLayer: 1,
           answers: {},
-          riasecProfile: null,
-          modalityResult: null,
-          archetypeId: null,
           isCompleted: false,
+          esPrueba: false,
           disclaimerAccepted: false,
-        }),
+        });
+      },
     }),
     {
       name: "tu-futuro-dual-test",
@@ -152,10 +144,8 @@ export const useTestStore = create<TestState>()(
         currentLayer: state.currentLayer,
         answers: state.answers,
         disclaimerAccepted: state.disclaimerAccepted,
-        riasecProfile: state.riasecProfile,
-        modalityResult: state.modalityResult,
-        archetypeId: state.archetypeId,
         isCompleted: state.isCompleted,
+        esPrueba: state.esPrueba,
       }),
       // Migration: detect old persisted question formats and reset via merge.
       // Using `merge` avoids calling actions inside onRehydrateStorage,
@@ -173,10 +163,8 @@ export const useTestStore = create<TestState>()(
             step: 1,
             currentLayer: 1,
             answers: {},
-            riasecProfile: null,
-            modalityResult: null,
-            archetypeId: null,
             isCompleted: false,
+            esPrueba: false,
             disclaimerAccepted: false,
           };
         }
@@ -185,3 +173,11 @@ export const useTestStore = create<TestState>()(
     }
   )
 );
+
+export function subscribeToTestHydration(listener: () => void) {
+  return useTestStore.persist?.onFinishHydration(listener) ?? (() => {});
+}
+
+export function isTestHydrated() {
+  return useTestStore.persist?.hasHydrated() ?? true;
+}

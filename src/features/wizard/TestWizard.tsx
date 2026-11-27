@@ -5,13 +5,12 @@ import {
   TOTAL_STEPS,
 } from "@/stores/test-store";
 import { QUESTION_BANK } from "@/lib/questions/question-bank";
-import { runScoringPipeline } from "@/lib/scoring/pipeline";
 import { reportJourneyEvent } from "@/lib/journey";
 import QuestionCard from "./QuestionCard";
 import LayerTransition from "./LayerTransition";
 import { useRouter } from "next/navigation";
 import { useReducedMotion } from "@/features/shared/hooks/useReducedMotion";
-import { useRef, useCallback, useEffect, useState } from "react";
+import { useRef, useEffect, useState } from "react";
 
 const ENCOURAGEMENTS = [
   "Vas desbloqueando tu perfil.",
@@ -37,9 +36,6 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
     nextStep,
     prevStep,
     setAnswer,
-    setRiasecProfile,
-    setModalityResult,
-    setArchetypeId,
     completeTest,
     acceptDisclaimer,
   } = useTestStore();
@@ -121,7 +117,6 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
     clearAdvance();
     stopAudio();
     useTestStore.getState().resetTest();
-    sessionStorage.removeItem("tufuturo-results");
     router.push("/");
   };
 
@@ -145,8 +140,7 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
     };
   }, []);
 
-  /** Run all scoring engines and store results */
-  const runScoring = useCallback(() => {
+  const finishQuestions = () => {
     const state = useTestStore.getState();
     const { answers } = state;
     const firstUnanswered = QUESTION_BANK.findIndex((question) => {
@@ -160,40 +154,9 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
       return;
     }
 
-    // Run the pure scoring pipeline
-    const result = runScoringPipeline(answers);
-
-    // Persist to Zustand store for cross-component access
-    setRiasecProfile(result.riasecProfile);
-    setModalityResult(result.modalityResult);
-    setArchetypeId(result.archetype.id);
-
-    // Store results in sessionStorage for results page
-    sessionStorage.setItem(
-      "tufuturo-results",
-      JSON.stringify({
-        riasecProfile: result.riasecProfile,
-        modalityResult: result.modalityResult,
-        archetype: result.archetype,
-        aptitudeVec: result.aptitudeVec,
-        valuesVec: result.valuesVec,
-        rankedResults: result.rankedResults,
-        answers,
-      })
-    );
-
-    completeTest();
-    // Preserva el modo prueba (?prueba=1) al pasar al formulario
+    completeTest(esPrueba);
     router.push(esPrueba ? "/test?step=form&prueba=1" : "/test?step=form");
-  }, [
-    setRiasecProfile,
-    setModalityResult,
-    setArchetypeId,
-    setStep,
-    completeTest,
-    router,
-    esPrueba,
-  ]);
+  };
 
   const startTest = () => {
     reportJourneyEvent("test_started");
@@ -209,7 +172,7 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
       return;
     }
     stopAudio();
-    runScoring();
+    finishQuestions();
   };
 
   const handleAnswerSelect = (value: number) => {
