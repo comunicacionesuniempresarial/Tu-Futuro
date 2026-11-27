@@ -83,6 +83,27 @@ describe("ResultsPage", () => {
     expect(confettiMock).not.toHaveBeenCalled();
   });
 
+  it("surfaces the top recommendation and links to each result section", () => {
+    stubMatchMedia(true);
+    renderWithStoredResults();
+
+    const recommendation = screen.getByRole("link", { name: "Ingeniería de Software" });
+    expect(recommendation).toHaveAttribute("href", "#carreras-recomendadas");
+    expect(screen.getByText("Tu carrera con mayor afinidad")).toBeInTheDocument();
+    expect(document.getElementById("carreras-recomendadas")).toContainElement(
+      screen.getByRole("heading", { name: "Tus carreras recomendadas" })
+    );
+
+    expect(screen.getByRole("link", { name: "Ver mi radar" })).toHaveAttribute("href", "#radar-de-afinidad");
+    expect(document.getElementById("radar-de-afinidad")).toContainElement(
+      screen.getByRole("heading", { name: "Tu Sello de Poder" })
+    );
+    expect(screen.getByRole("link", { name: "Ver mi carta" })).toHaveAttribute("href", "#carta-para-compartir");
+    expect(document.getElementById("carta-para-compartir")).toContainElement(
+      screen.getByRole("heading", { name: "Tu carta para compartir" })
+    );
+  });
+
   it("keeps the share card in the publication format", () => {
     stubMatchMedia(false);
     renderWithStoredResults();

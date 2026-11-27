@@ -57,7 +57,7 @@ interface TestState {
   prevStep: () => void;
   setAnswer: (questionId: string, value: number) => void;
   completeTest: (esPrueba: boolean) => void;
-  acceptDisclaimer: () => void;
+  acceptDisclaimer: (esPrueba: boolean) => void;
   resetTest: () => void;
 }
 
@@ -123,7 +123,7 @@ export const useTestStore = create<TestState>()(
         set({ isCompleted: true, esPrueba });
       },
 
-      acceptDisclaimer: () => set({ disclaimerAccepted: true }),
+      acceptDisclaimer: (esPrueba) => set({ disclaimerAccepted: true, esPrueba }),
 
       resetTest: () => {
         clearRegisteredResult();

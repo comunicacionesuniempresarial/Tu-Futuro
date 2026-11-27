@@ -1,9 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import AnimatedPlaceholder from "@/features/shared/ui/AnimatedPlaceholder";
 import { reportJourneyEvent } from "@/lib/journey";
 import { saveRegisteredResult } from "@/lib/registered-result";
 
@@ -12,10 +11,22 @@ interface LeadFormProps {
   esPrueba?: boolean;
 }
 
+const requestTimeout = 15_000;
+const inputClassName = "min-h-11 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)]/60 px-3 py-2.5 text-base text-[var(--color-text-primary)] outline-none transition-colors placeholder:text-[var(--color-text-secondary)]/70 focus:border-[var(--color-neon-primary)] focus:ring-2 focus:ring-[var(--color-neon-primary)]/20 aria-invalid:border-red-400 sm:px-4";
+
+function retryDelay(value: string | null): number {
+  if (!value) return 60;
+  const seconds = /^\d+$/.test(value) ? Number(value) : Math.ceil((Date.parse(value) - Date.now()) / 1_000);
+  return Number.isFinite(seconds) ? Math.min(3_600, Math.max(1, seconds)) : 60;
+}
+
 export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps) {
   const router = useRouter();
   const pendingSubmit = useRef(false);
   const requestId = useRef<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const pendingErrorFocus = useRef(false);
   const [formData, setFormData] = useState({
     nombre: "",
     email: "",
@@ -26,6 +37,25 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [retryUntil, setRetryUntil] = useState<number | null>(null);
+  const [retryReady, setRetryReady] = useState(false);
+
+  useEffect(() => {
+    if (!pendingErrorFocus.current) return;
+    pendingErrorFocus.current = false;
+    const firstInvalid = formRef.current?.querySelector<HTMLInputElement>("input[aria-invalid='true']");
+    (firstInvalid ?? errorRef.current)?.focus();
+  }, [errors, submitError]);
+
+  useEffect(() => {
+    if (retryUntil === null) return;
+    const timer = window.setTimeout(() => {
+      setRetryUntil(null);
+      setSubmitError("");
+      setRetryReady(true);
+    }, Math.max(0, retryUntil - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [retryUntil]);
 
   const handleChange = (field: string, value: string | boolean) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -40,11 +70,15 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pendingSubmit.current) return;
+    if (pendingSubmit.current || retryUntil !== null) return;
     pendingSubmit.current = true;
     setSubmitError("");
     setErrors({});
+    setRetryReady(false);
     setIsSubmitting(true);
+
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), requestTimeout);
 
     try {
       requestId.current ??= crypto.randomUUID?.() ?? String(Date.now());
@@ -53,14 +87,24 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...formData, respuestas, esPrueba, requestId: requestId.current }),
+        signal: controller.signal,
       });
       if (!esPrueba) {
         reportJourneyEvent("lead_response", Math.round(performance.now() - startedAt), response.status);
       }
 
+      if (response.status === 429) {
+        const seconds = retryDelay(response.headers.get("Retry-After"));
+        pendingErrorFocus.current = true;
+        setRetryUntil(Date.now() + seconds * 1_000);
+        setSubmitError(`Hay muchos envíos en este momento. Espera ${seconds} ${seconds === 1 ? "segundo" : "segundos"} para volver a intentarlo. Tus datos siguen aquí.`);
+        return;
+      }
+
       if (!response.ok) {
-        const data = await response.json();
-        if (data.errors) {
+        const data = await response.json().catch(() => null);
+        pendingErrorFocus.current = true;
+        if (Array.isArray(data?.errors) && data.errors.length > 0) {
           const fieldErrors: Record<string, string> = {};
           data.errors.forEach((err: { path?: string[]; message: string }) => {
             const field = err.path?.[0];
@@ -69,7 +113,7 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
           setErrors(fieldErrors);
           if (fieldErrors.respuestas) setSubmitError(fieldErrors.respuestas);
         } else {
-          setSubmitError(data.error || "Error al enviar. Intenta de nuevo.");
+          setSubmitError(typeof data?.error === "string" ? data.error : "No pudimos guardar tus datos. Vuelve a intentarlo.");
         }
         return;
       }
@@ -81,8 +125,12 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
       router.replace(esPrueba ? "/resultados?prueba=1" : "/resultados");
     } catch {
       if (!esPrueba) reportJourneyEvent("lead_connection_error");
-      setSubmitError("Error de conexión. Intenta de nuevo.");
+      pendingErrorFocus.current = true;
+      setSubmitError(controller.signal.aborted
+        ? "La solicitud tardó demasiado. Tus datos siguen aquí. Vuelve a intentarlo."
+        : "No pudimos confirmar el guardado. Revisa tu conexión y vuelve a intentarlo.");
     } finally {
+      window.clearTimeout(timeout);
       pendingSubmit.current = false;
       setIsSubmitting(false);
     }
@@ -103,7 +151,7 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
         <h2 className="text-2xl md:text-3xl font-black text-[var(--color-text-primary)]">
           ¡Gracias, {formData.nombre}!
         </h2>
-        <p className="text-[var(--color-text-secondary)] text-lg leading-relaxed">
+        <p role="status" className="text-[var(--color-text-secondary)] text-lg leading-relaxed">
           Recibimos tus datos. Abriendo tus resultados…
         </p>
         <Link
@@ -120,14 +168,13 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
+    <form ref={formRef} onSubmit={handleSubmit} aria-busy={isSubmitting} className="space-y-3 sm:space-y-5">
       {/* Nombre */}
-      <div className="space-y-2">
-        <label htmlFor="lead-nombre" className="block text-base font-semibold text-[var(--color-text-primary)]">
+      <div className="space-y-1 sm:space-y-2">
+        <label htmlFor="lead-nombre" className="block text-sm font-semibold text-[var(--color-text-primary)] sm:text-base">
           Tu nombre
         </label>
-        <div className="relative">
-          <input
+        <input
             id="lead-nombre"
             type="text"
             autoComplete="name"
@@ -138,24 +185,19 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
             aria-invalid={Boolean(errors.nombre)}
             aria-describedby={errors.nombre ? "lead-nombre-error" : undefined}
             onChange={(e) => handleChange("nombre", e.target.value)}
-            className="relative z-10 w-full p-4 rounded-xl bg-[var(--color-bg)]/60 border border-[var(--color-border)] text-[var(--color-text-primary)] focus:border-[var(--color-neon-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-neon-primary)]/20 transition-all text-lg"
-          />
-          {!formData.nombre && (
-            <AnimatedPlaceholder texts={["Ingresa tu nombre", "Tu nombre", "Nombre completo"]} />
-          )}
-        </div>
+            className={inputClassName}
+        />
         {errors.nombre && (
           <p id="lead-nombre-error" role="alert" className="text-sm text-red-500">{errors.nombre}</p>
         )}
       </div>
 
       {/* Email */}
-      <div className="space-y-2">
-        <label htmlFor="lead-email" className="block text-base font-semibold text-[var(--color-text-primary)]">
+      <div className="space-y-1 sm:space-y-2">
+        <label htmlFor="lead-email" className="block text-sm font-semibold text-[var(--color-text-primary)] sm:text-base">
           Tu correo
         </label>
-        <div className="relative">
-          <input
+        <input
             id="lead-email"
             type="email"
             autoComplete="email"
@@ -165,24 +207,19 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
             aria-invalid={Boolean(errors.email)}
             aria-describedby={errors.email ? "lead-email-error" : undefined}
             onChange={(e) => handleChange("email", e.target.value)}
-            className="w-full p-4 rounded-xl bg-[var(--color-bg)]/60 border border-[var(--color-border)] text-[var(--color-text-primary)] focus:border-[var(--color-neon-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-neon-primary)]/20 transition-all text-lg"
-          />
-          {!formData.email && (
-            <AnimatedPlaceholder texts={["Ingresa tu correo", "Tu correo electrónico", "Correo"]} />
-          )}
-        </div>
+            className={inputClassName}
+        />
         {errors.email && (
           <p id="lead-email-error" role="alert" className="text-sm text-red-500">{errors.email}</p>
         )}
       </div>
 
       {/* Celular */}
-      <div className="space-y-2">
-        <label htmlFor="lead-celular" className="block text-base font-semibold text-[var(--color-text-primary)]">
+      <div className="space-y-1 sm:space-y-2">
+        <label htmlFor="lead-celular" className="block text-sm font-semibold text-[var(--color-text-primary)] sm:text-base">
           Tu celular
         </label>
-        <div className="relative">
-          <input
+        <input
             id="lead-celular"
             type="tel"
             autoComplete="tel"
@@ -193,20 +230,16 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
             aria-invalid={Boolean(errors.celular)}
             aria-describedby={errors.celular ? "lead-celular-error" : undefined}
             onChange={(e) => handleChange("celular", e.target.value)}
-            className="w-full p-4 rounded-xl bg-[var(--color-bg)]/60 border border-[var(--color-border)] text-[var(--color-text-primary)] focus:border-[var(--color-neon-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-neon-primary)]/20 transition-all text-lg"
-          />
-          {!formData.celular && (
-            <AnimatedPlaceholder texts={["Ingresa tu celular", "Tu número de celular", "Celular"]} />
-          )}
-        </div>
+            className={inputClassName}
+        />
         {errors.celular && (
           <p id="lead-celular-error" role="alert" className="text-sm text-red-500">{errors.celular}</p>
         )}
       </div>
 
       {/* Consent checkbox */}
-      <div className="space-y-2">
-        <label className="flex items-start gap-3 cursor-pointer">
+      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)]/35 px-3">
+        <label className="flex min-h-11 cursor-pointer items-center gap-3 py-2 text-sm font-semibold text-[var(--color-text-primary)]">
           <input
             id="lead-consentimiento"
             type="checkbox"
@@ -215,12 +248,19 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
             aria-invalid={Boolean(errors.consentimiento)}
             aria-describedby={errors.consentimiento ? "lead-consentimiento-error" : undefined}
             onChange={(e) => handleChange("consentimiento", e.target.checked)}
-            className="mt-1 w-5 h-5 rounded border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-neon-primary)] focus:ring-[var(--color-neon-primary)]"
+            className="size-5 shrink-0 rounded border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-neon-primary)] focus-visible:ring-2 focus-visible:ring-[var(--color-neon-primary)]"
           />
-          <span className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
-            <strong className="text-[var(--color-text-primary)]">
-              Acepto el tratamiento de mis datos personales
-            </strong>{" "}
+          Acepto el tratamiento de mis datos personales
+        </label>
+        {errors.consentimiento && (
+          <p id="lead-consentimiento-error" role="alert" className="text-sm text-red-400">{errors.consentimiento}</p>
+        )}
+        <details className="border-t border-[var(--color-border)]">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-[var(--color-neon-primary)] focus-visible:ring-2 focus-visible:ring-[var(--color-neon-primary)]">
+            Leer la autorización completa
+          </summary>
+          <p className="pb-3 text-sm leading-relaxed text-[var(--color-text-secondary)]">
+            Acepto el tratamiento de mis datos personales{" "}
             por parte de la Fundación Universitaria Empresarial de la CCB
             (Uniempresarial), con NIT 830.084.876-6, para las siguientes
             finalidades: contacto por parte del equipo de admisiones sobre
@@ -238,25 +278,23 @@ export default function LeadForm({ respuestas, esPrueba = false }: LeadFormProps
               admisiones@uniempresarial.edu.co
             </a>
             .
-          </span>
-        </label>
-        {errors.consentimiento && (
-          <p id="lead-consentimiento-error" role="alert" className="text-sm text-red-500">{errors.consentimiento}</p>
-        )}
+          </p>
+        </details>
       </div>
 
       {/* Submit error */}
       {submitError && (
-        <div role="alert" className="bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-sm text-red-400">
+        <div ref={errorRef} tabIndex={-1} role="alert" className="scroll-mt-24 rounded-xl border border-red-500/25 bg-red-500/10 p-3 text-sm text-red-300 focus-visible:outline-2 focus-visible:outline-red-300">
           {submitError}
         </div>
       )}
+      {retryReady && <p role="status" className="text-sm text-[var(--color-text-secondary)]">Ya puedes volver a intentarlo.</p>}
 
       {/* Submit button */}
       <button
         type="submit"
-        disabled={isSubmitting}
-        className="card-glow w-full py-4 rounded-xl font-bold brand-gradient text-[var(--color-deep)] text-lg transition-all duration-300 hover:scale-[1.02] hover:shadow-2xl active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+        disabled={isSubmitting || retryUntil !== null}
+        className="card-glow brand-gradient min-h-12 w-full rounded-xl px-3 py-3 text-base font-bold text-[var(--color-deep)] transition duration-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 sm:text-lg"
       >
         {isSubmitting ? "Guardando tus datos…" : "Registrarme y ver mis resultados"}
       </button>

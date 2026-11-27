@@ -4,6 +4,8 @@ import NeonButton from "@/features/shared/ui/NeonButton";
 import { useReducedMotion } from "@/features/shared/hooks/useReducedMotion";
 import { useRef, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
+import { useTestEntry } from "@/features/shared/hooks/useTestEntry";
+import { TOTAL_STEPS, useTestStore } from "@/stores/test-store";
 
 interface HeroProps {
   onStart?: () => void;
@@ -12,13 +14,21 @@ interface HeroProps {
 export default function Hero({ onStart }: HeroProps) {
   const reducedMotion = useReducedMotion();
   const router = useRouter();
-  const prefetched = useRef(false);
+  const entry = useTestEntry();
+  const prefetched = useRef<string | null>(null);
   const cardStageRef = useRef<HTMLDivElement>(null);
+  const restartDialogRef = useRef<HTMLDialogElement>(null);
 
   const prefetchTest = () => {
-    if (prefetched.current) return;
-    prefetched.current = true;
-    router.prefetch("/test");
+    if (prefetched.current === entry.href) return;
+    prefetched.current = entry.href;
+    router.prefetch(entry.href);
+  };
+
+  const restart = () => {
+    restartDialogRef.current?.close();
+    useTestStore.getState().resetTest();
+    router.push(entry.testHref);
   };
 
   const handleCardPointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -81,20 +91,29 @@ export default function Hero({ onStart }: HeroProps) {
           {/* CTA impecable del duelo */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:pt-2">
             <NeonButton
-              href="/test"
+              href={entry.href}
               prefetch={false}
               onIntent={prefetchTest}
-              onClick={onStart}
+              onClick={entry.kind === "new" ? onStart : undefined}
               className="card-glow card-foil border border-[var(--color-neon-secondary)] relative flex min-h-12 items-center justify-center rounded-xl px-6 py-3 sm:px-10 sm:py-4 font-display font-bold text-[var(--color-deep)] text-lg transition-all"
             >
-              Inicia el test
+              {entry.label}
             </NeonButton>
 
             <div className="flex items-center gap-3 text-sm font-medium text-[var(--color-text-secondary)]">
-              <span className="flex items-center gap-2">~5 min</span>
-              <span className="flex items-center gap-2">Gratis</span>
+              {entry.kind === "draft" && <span>{entry.answered} de {TOTAL_STEPS} respondidas</span>}
+              {entry.kind === "new" && <><span>~5 min</span><span>Gratis</span></>}
             </div>
           </div>
+          {entry.kind !== "new" && (
+            <button
+              type="button"
+              onClick={() => restartDialogRef.current?.showModal()}
+              className="min-h-11 rounded-lg px-2 text-sm font-semibold text-[var(--color-text-secondary)] underline underline-offset-4 hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--color-neon-primary)]"
+            >
+              Empezar de nuevo
+            </button>
+          )}
         </div>
 
         {/* Carta legendaria flotante — promesa del arquetipo que se revelará */}
@@ -111,9 +130,12 @@ export default function Hero({ onStart }: HeroProps) {
               style={{ animationDelay: "1s" }}
             >
               <img
-                src="/archetypes/creador.webp"
+                src="/archetypes/creador-portada-160.webp"
+                srcSet="/archetypes/creador-portada-160.webp 160w, /archetypes/creador-portada-256.webp 256w, /archetypes/creador-portada-480.webp 480w"
+                sizes="(min-width: 1024px) 240px, (min-width: 534px) 176px, (min-width: 291px) 33vw, 96px"
                 alt=""
                 loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover opacity-50"
               />
             </div>
@@ -123,9 +145,12 @@ export default function Hero({ onStart }: HeroProps) {
               style={{ animationDelay: "2s" }}
             >
               <img
-                src="/archetypes/estratega.webp"
+                src="/archetypes/estratega-portada-160.webp"
+                srcSet="/archetypes/estratega-portada-160.webp 160w, /archetypes/estratega-portada-256.webp 256w, /archetypes/estratega-portada-480.webp 480w"
+                sizes="(min-width: 1024px) 240px, (min-width: 534px) 176px, (min-width: 291px) 33vw, 96px"
                 alt=""
                 loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover opacity-50"
               />
             </div>
@@ -167,6 +192,20 @@ export default function Hero({ onStart }: HeroProps) {
           <p>Tus respuestas revelan un arquetipo y las carreras más afines. El Modelo Dual combina estudio y experiencia en empresas.</p>
         </div>
       </div>
+      <dialog
+        ref={restartDialogRef}
+        aria-labelledby="restart-test-title"
+        className="m-auto w-[calc(100%_-_2rem)] max-w-sm rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-[var(--color-text-primary)] backdrop:bg-black/75"
+      >
+        <h2 id="restart-test-title" className="font-display text-xl font-bold">¿Empezar de nuevo?</h2>
+        <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+          Perderás las respuestas de este intento en el navegador.
+        </p>
+        <form method="dialog" className="mt-5 flex flex-wrap gap-2">
+          <button autoFocus className="min-h-11 rounded-xl border border-[var(--color-border)] px-4 font-semibold">Cancelar</button>
+          <NeonButton onClick={restart}>Reiniciar test</NeonButton>
+        </form>
+      </dialog>
     </section>
   );
 }

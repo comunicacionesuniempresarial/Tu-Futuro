@@ -160,7 +160,7 @@ export default function TestWizard({ esPrueba = false }: { esPrueba?: boolean })
 
   const startTest = () => {
     reportJourneyEvent("test_started");
-    acceptDisclaimer();
+    acceptDisclaimer(esPrueba);
     setStep(1);
   };
 

@@ -1,22 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { usePathname } from "next/navigation";
-import { getRegisteredResult, subscribeToRegisteredResult } from "@/lib/registered-result";
+import { useTestEntry } from "@/features/shared/hooks/useTestEntry";
 
-const navLinks = [
-  { href: "/test", label: "Inicia el test" },
-  { href: "/resultados", label: "Mi resultado" },
-  { href: "https://uniempresarial.edu.co/pregrados-presenciales/", label: "Programas", external: true },
-];
+type NavLink = { href: string; label: string; external?: boolean };
 
 /** Persistent public navigation with a keyboard-accessible mobile menu. */
 export default function BrandHeader() {
   const pathname = usePathname();
-  const hasResult = Boolean(useSyncExternalStore(
-    subscribeToRegisteredResult, getRegisteredResult, () => null
-  ));
+  const entry = useTestEntry();
   const [menuPath, setMenuPath] = useState<string | null>(null);
   const menuOpen = menuPath !== null && menuPath === pathname;
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -80,12 +74,14 @@ export default function BrandHeader() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [menuOpen, closeMenu]);
 
-  const visibleLinks = navLinks.filter((link) => link.label !== "Mi resultado" || hasResult);
-  const isActive = (path: string) =>
-    pathname === path ? "border-b-2 border-[var(--color-neon-primary)] font-bold" : "";
+  const visibleLinks: NavLink[] = [
+    { href: entry.href, label: entry.kind === "result" ? "Mi resultado" : entry.label },
+    { href: "https://uniempresarial.edu.co/pregrados-presenciales/", label: "Programas", external: true },
+  ];
 
-  const renderLink = (link: (typeof navLinks)[number], mobile = false) => {
-    const className = `text-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-neon-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-neon-primary)] ${mobile ? "block rounded-xl px-4 py-3" : ""} ${isActive(link.href)}`;
+  const renderLink = (link: NavLink, mobile = false) => {
+    const isActive = pathname === link.href.split("?")[0];
+    const className = `text-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-neon-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-neon-primary)] ${mobile ? "block rounded-xl px-4 py-3" : ""} ${isActive ? "border-b-2 border-[var(--color-neon-primary)] font-bold" : ""}`;
     return link.external ? (
       <a key={link.label} href={link.href} target="_blank" rel="noreferrer" className={className}>
         {link.label}
@@ -97,7 +93,7 @@ export default function BrandHeader() {
         prefetch={false}
         onClick={mobile ? closeMenu : undefined}
         className={className}
-        aria-current={pathname === link.href ? "page" : undefined}
+        aria-current={isActive ? "page" : undefined}
       >
         {link.label}
       </Link>

@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source("..");
 
 /* Tailwind v4 theme: expone tokens reales al motor de utilities.
    Los valores deben ser LITERALES, no var() self-references. */

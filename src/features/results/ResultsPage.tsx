@@ -44,6 +44,8 @@ const DIMENSION_NAMES: Record<keyof RIASECProfile, string> = {
 };
 const APTITUDE_NAMES = ["el análisis", "la planificación", "la creatividad", "la comunicación"];
 const VALUE_NAMES = ["la autonomía", "el gusto por los retos", "la flexibilidad", "el trabajo con personas"];
+const resultJumpClass =
+  "inline-flex min-h-11 items-center rounded-lg border border-[var(--color-border)] px-3 text-sm font-semibold text-[var(--color-text-primary)] hover:border-[var(--color-neon-secondary)] hover:text-[var(--color-neon-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-neon-secondary)]";
 
 function buildMatchReason(
   profile: RIASECProfile,
@@ -98,13 +100,14 @@ export function ResultsPage({ data }: { data: ResultsData }) {
     [data.rankedResults]
   );
 
-  const top3 = filteredResults.slice(0, 3);
-  const top3Programs = top3
-    .map((result) => {
+  const top3Programs = useMemo(
+    () => filteredResults.slice(0, 3).flatMap((result) => {
       const program = getProgramById(result.programId);
-      return program ? { ...result, program } : null;
-    })
-    .filter(Boolean) as Array<ScoringResult & { program: NonNullable<ReturnType<typeof getProgramById>> }>;
+      return program ? [{ ...result, program }] : [];
+    }),
+    [filteredResults]
+  );
+  const bestProgram = top3Programs[0];
 
   const affinity = Math.round(
     cosineSimilarity(
@@ -187,9 +190,6 @@ export function ResultsPage({ data }: { data: ResultsData }) {
             prefersReduced ? "" : "animate-fade-in"
           }`}
         >
-          <span className="inline-flex items-center gap-2 rounded-full border border-[var(--color-neon-primary)]/40 bg-[var(--color-surface)]/60 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-neon-primary)]">
-            ✦ El códice ha hablado
-          </span>
           <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl lg:text-6xl">
             <span className="text-[var(--color-neon-primary)] drop-shadow-[0_0_24px_color-mix(in_srgb,var(--color-neon-primary)_40%,transparent)]">
               Tu Destino Revelado
@@ -199,6 +199,25 @@ export function ResultsPage({ data }: { data: ResultsData }) {
             Tu arquetipo mítico:{" "}
             <span className="font-bold text-[var(--color-text-primary)]">{data.archetype.name}</span>
           </p>
+        </div>
+
+        <div className="mx-auto max-w-3xl rounded-2xl border border-[var(--color-neon-primary)]/30 bg-[var(--color-surface)]/85 p-4 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-4 sm:p-5">
+          {bestProgram && (
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[var(--color-text-secondary)]">Tu carrera con mayor afinidad</p>
+              <a
+                href="#carreras-recomendadas"
+                className="inline-flex min-h-11 items-center rounded font-display text-lg font-bold text-[var(--color-neon-primary)] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-neon-primary)]"
+              >
+                {bestProgram.program.name}
+              </a>
+              <p className="text-sm text-[var(--color-text-secondary)]">{Math.round(bestProgram.overallScore)} % de afinidad</p>
+            </div>
+          )}
+          <nav aria-label="Secciones de tu resultado" className="mt-3 flex flex-wrap gap-2 sm:mt-0">
+            <a href="#radar-de-afinidad" className={resultJumpClass}>Ver mi radar</a>
+            <a href="#carta-para-compartir" className={resultJumpClass}>Ver mi carta</a>
+          </nav>
         </div>
 
         {/* ── ARCHETYPE CARD: full-width, image as background ── */}
@@ -215,7 +234,9 @@ export function ResultsPage({ data }: { data: ResultsData }) {
 
         {/* ── TU MANO INICIAL: top 3 programs ── */}
         <div
-          className={`results-lazy-section space-y-6 ${prefersReduced ? "" : "animate-slide-up"}`}
+          id="carreras-recomendadas"
+          tabIndex={-1}
+          className={`results-lazy-section scroll-mt-24 space-y-6 ${prefersReduced ? "" : "animate-slide-up"}`}
         >
           <div className="text-center">
             <h2 className="font-display text-3xl font-black text-[var(--color-neon-primary)]">
@@ -294,7 +315,9 @@ export function ResultsPage({ data }: { data: ResultsData }) {
 
         {/* ── SHARE CARD ── */}
         <div
-          className={`results-lazy-section space-y-4 ${prefersReduced ? "" : "animate-slide-up"}`}
+          id="carta-para-compartir"
+          tabIndex={-1}
+          className={`results-lazy-section scroll-mt-24 space-y-4 ${prefersReduced ? "" : "animate-slide-up"}`}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-xl font-bold text-[var(--color-text-primary)]">
